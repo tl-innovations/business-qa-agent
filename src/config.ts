@@ -3,6 +3,20 @@
  * Node 22+ can load a .env file with `node --env-file=.env src/main.ts`.
  */
 
+export type ModelProvider = 'openai' | 'anthropic';
+export type ClaudeEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+/** Which provider and model run one generative step. */
+export interface ModelRole {
+  provider: ModelProvider;
+  model: string;
+  /** Claude only: output_config.effort. Ignored for OpenAI. */
+  effort: ClaudeEffort;
+}
+
+/** Default Claude model when a role is switched to Anthropic without naming one. */
+export const DEFAULT_CLAUDE_MODEL = 'claude-opus-5-5';
+
 export interface Config {
   host: string;
   port: number;
@@ -15,10 +29,24 @@ export interface Config {
     baseUrl: string;
     /** Decisions API model for routing and table selection. */
     decisionModel: string;
-    /** Responses API model for building queries and writing answers. */
+    /** Responses API model for building queries and writing answers, unless PLANNER_MODEL / ANSWER_MODEL say otherwise. */
     model: string;
     timeoutMs: number;
   };
+
+  /** Set when either generative step runs on Claude. */
+  anthropic: {
+    apiKey: string;
+    baseUrl: string;
+    timeoutMs: number;
+    /** Server-side refusal fallbacks (`fallbacks: "default"`) on models that support them. */
+    fallbacks: boolean;
+  } | null;
+
+  /** Fills in the database tools' parameters (function calling). Routing always stays on the Decisions API. */
+  planner: ModelRole;
+  /** Writes the streamed answer. */
+  writer: ModelRole;
 
   routing: {
     /** Probability at or above which a predicate counts as true. */
@@ -84,6 +112,15 @@ export function loadConfig(env: Env = process.env): Config {
     };
   }
 
+  const openaiModel = env.OPENAI_MODEL ?? 'gpt-6-astra';
+  const planner = modelRole(env, 'PLANNER', openaiModel);
+  const writer = modelRole(env, 'ANSWER', openaiModel);
+  const usesClaude = planner.provider === 'anthropic' || writer.provider === 'anthropic';
+  const fallbacks = (env.ANTHROPIC_FALLBACKS ?? 'default').toLowerCase();
+  if (fallbacks !== 'default' && fallbacks !== 'off') {
+    throw new Error(`ANTHROPIC_FALLBACKS must be "default" or "off" (got "${env.ANTHROPIC_FALLBACKS}").`);
+  }
+
   return {
     host,
     port: intInRange(env, 'PORT', 8787, 0, 65_535),
@@ -93,9 +130,19 @@ export function loadConfig(env: Env = process.env): Config {
       apiKey: required(env, 'OPENAI_API_KEY'),
       baseUrl: (env.OPENAI_BASE_URL ?? 'https://api.openai.com/v1').replace(/\/+$/, ''),
       decisionModel: env.OPENAI_DECISION_MODEL ?? 'gpt-6-luna',
-      model: env.OPENAI_MODEL ?? 'gpt-6-astra',
+      model: openaiModel,
       timeoutMs: intInRange(env, 'OPENAI_TIMEOUT_MS', 60_000, 1_000, 600_000),
     },
+    anthropic: usesClaude
+      ? {
+          apiKey: required(env, 'ANTHROPIC_API_KEY'),
+          baseUrl: (env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com').replace(/\/+$/, ''),
+          timeoutMs: intInRange(env, 'ANTHROPIC_TIMEOUT_MS', 120_000, 1_000, 600_000),
+          fallbacks: fallbacks === 'default',
+        }
+      : null,
+    planner,
+    writer,
     routing: {
       predicateThreshold: numberInRange(env, 'ROUTE_PREDICATE_THRESHOLD', 0.5, 0, 1),
       clarifyThreshold: numberInRange(env, 'ROUTE_CLARIFY_THRESHOLD', 0.7, 0, 1),
@@ -114,6 +161,21 @@ export function loadConfig(env: Env = process.env): Config {
       showSql: (env.SHOW_SQL ?? 'true').toLowerCase() !== 'false',
     },
   };
+}
+
+const PROVIDERS: readonly ModelProvider[] = ['openai', 'anthropic'];
+const EFFORTS: readonly ClaudeEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+/** <PREFIX>_PROVIDER, <PREFIX>_MODEL and <PREFIX>_EFFORT for one generative step. */
+function modelRole(env: Env, prefix: string, openaiModel: string): ModelRole {
+  const providerRaw = (blankToNull(env[`${prefix}_PROVIDER`]) ?? 'openai').toLowerCase();
+  const provider = PROVIDERS.find((p) => p === providerRaw);
+  if (!provider) throw new Error(`${prefix}_PROVIDER must be "openai" or "anthropic" (got "${providerRaw}").`);
+  const effortRaw = (blankToNull(env[`${prefix}_EFFORT`]) ?? 'medium').toLowerCase();
+  const effort = EFFORTS.find((e) => e === effortRaw);
+  if (!effort) throw new Error(`${prefix}_EFFORT must be one of ${EFFORTS.join(', ')} (got "${effortRaw}").`);
+  const model = blankToNull(env[`${prefix}_MODEL`]) ?? (provider === 'anthropic' ? DEFAULT_CLAUDE_MODEL : openaiModel);
+  return { provider, model, effort };
 }
 
 function checkLocale(locale: string): string {

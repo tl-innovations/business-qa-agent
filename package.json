@@ -14,9 +14,11 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
-    "tools:check": "node --env-file-if-exists=.env scripts/check-tools.ts"
+    "tools:check": "node --env-file-if-exists=.env scripts/check-tools.ts",
+    "eval": "node --env-file-if-exists=.env scripts/eval.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "mssql": "^11.0.1",
     "pg": "^8.13.1",
     "ws": "^8.18.0"

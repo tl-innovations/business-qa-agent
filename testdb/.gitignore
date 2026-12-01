@@ -1,0 +1,3 @@
+# The root .gitignore keeps tools.json out of git. This one describes the test database and is
+# meant to be shared (test/testdb-tools.test.ts loads it), so put it back.
+!tools.json

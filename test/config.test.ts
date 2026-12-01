@@ -75,4 +75,36 @@ describe('config', () => {
     assert.throws(() => loadConfig({ ...minimal, PORT: '80.5' }), /whole number/);
     assert.equal(loadConfig({ ...minimal, SHOW_SQL: 'false' }).database.showSql, false);
   });
+
+  it('runs planning and answers on OpenAI unless a step is switched to Claude', () => {
+    const c = loadConfig({ ...minimal, OPENAI_MODEL: 'gpt-x' });
+    assert.deepEqual(c.planner, { provider: 'openai', model: 'gpt-x', effort: 'medium' });
+    assert.deepEqual(c.writer, { provider: 'openai', model: 'gpt-x', effort: 'medium' });
+    assert.equal(c.anthropic, null);
+
+    assert.throws(() => loadConfig({ ...minimal, PLANNER_PROVIDER: 'anthropic' }), /ANTHROPIC_API_KEY/);
+    const claude = loadConfig({
+      ...minimal,
+      ANTHROPIC_API_KEY: 'sk-ant-x',
+      PLANNER_PROVIDER: 'Anthropic',
+      ANSWER_PROVIDER: 'anthropic',
+      ANSWER_MODEL: 'claude-sonnet-5-5',
+      ANSWER_EFFORT: 'low',
+    });
+    assert.deepEqual(claude.planner, { provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' });
+    assert.deepEqual(claude.writer, { provider: 'anthropic', model: 'claude-sonnet-5-5', effort: 'low' });
+    assert.deepEqual(claude.anthropic, {
+      apiKey: 'sk-ant-x',
+      baseUrl: 'https://api.anthropic.com',
+      timeoutMs: 120_000,
+      fallbacks: true,
+    });
+    assert.equal(claude.openai.decisionModel, 'gpt-6-luna', 'routing stays on the Decisions API');
+
+    const base = { ...minimal, ANTHROPIC_API_KEY: 'k', ANSWER_PROVIDER: 'anthropic' };
+    assert.equal(loadConfig({ ...base, ANTHROPIC_FALLBACKS: 'off' }).anthropic?.fallbacks, false);
+    assert.throws(() => loadConfig({ ...base, ANTHROPIC_FALLBACKS: 'maybe' }), /ANTHROPIC_FALLBACKS/);
+    assert.throws(() => loadConfig({ ...minimal, PLANNER_PROVIDER: 'gemini' }), /PLANNER_PROVIDER/);
+    assert.throws(() => loadConfig({ ...base, ANSWER_EFFORT: 'extreme' }), /ANSWER_EFFORT/);
+  });
 });

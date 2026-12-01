@@ -1,0 +1,13 @@
+node_modules
+.git
+.github
+.env
+.env.*
+coverage
+*.log
+test
+docs
+evals/runs
+testdb/*.sql
+testdb/*.sh
+testdb/Dockerfile

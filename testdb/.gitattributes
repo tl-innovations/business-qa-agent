@@ -1,0 +1,2 @@
+# The init scripts run in a Linux container: keep LF even on Windows checkouts with core.autocrlf=true.
+* text eol=lf

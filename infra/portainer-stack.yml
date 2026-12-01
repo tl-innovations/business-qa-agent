@@ -1,0 +1,69 @@
+# Home-server test deployment: the agent plus the sample field-service database.
+# Portainer: Stacks → Add stack → Repository, compose path infra/portainer-stack.yml.
+# Set the variables below in the stack's environment; see infra/HOME_SERVER.md.
+#
+# Traefik on the shared proxy-net routes the hostname to the app (the wildcard
+# *.tuckerjohnson.me already reaches Traefik through the Cloudflare tunnel).
+# Nothing publishes a port. The database is only on the stack's internal network.
+
+networks:
+  proxy-net:
+    external: true
+  internal: {}
+
+volumes:
+  testdb-data: {}
+
+services:
+  testdb:
+    build:
+      context: ../testdb
+    image: business-qa-testdb:latest
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${TESTDB_ADMIN_PASSWORD:?Set TESTDB_ADMIN_PASSWORD}
+      QA_READER_PASSWORD: ${QA_READER_PASSWORD:?Set QA_READER_PASSWORD}
+    volumes:
+      - testdb-data:/var/lib/postgresql/data
+    # The image's healthcheck passes only once the seed has finished.
+    networks: [internal]
+
+  app:
+    build:
+      context: ..
+    image: business-qa-agent:latest
+    restart: unless-stopped
+    depends_on:
+      testdb:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: '8787'
+      API_TOKEN: ${API_TOKEN:?Set API_TOKEN (the agent refuses to listen off loopback without one)}
+      TIMEZONE: ${TIMEZONE:-America/Chicago}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY (routing always uses the Decisions API)}
+      OPENAI_DECISION_MODEL: ${OPENAI_DECISION_MODEL:-gpt-6-luna}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-astra}
+      PLANNER_PROVIDER: ${PLANNER_PROVIDER:-openai}
+      PLANNER_MODEL: ${PLANNER_MODEL:-}
+      PLANNER_EFFORT: ${PLANNER_EFFORT:-medium}
+      ANSWER_PROVIDER: ${ANSWER_PROVIDER:-openai}
+      ANSWER_MODEL: ${ANSWER_MODEL:-}
+      ANSWER_EFFORT: ${ANSWER_EFFORT:-medium}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_FALLBACKS: ${ANTHROPIC_FALLBACKS:-default}
+      TOOLS_PATH: testdb/tools.json
+      # Letters and digits only in QA_READER_PASSWORD, or URL-encode it here.
+      SERVICE_DATABASE_URL: postgres://qa_reader:${QA_READER_PASSWORD}@testdb:5432/fieldservice
+      SHOW_SQL: ${SHOW_SQL:-true}
+      CF_AI_SEARCH_INSTANCE: ${CF_AI_SEARCH_INSTANCE:-}
+      CF_ACCOUNT_ID: ${CF_ACCOUNT_ID:-}
+      CF_API_TOKEN: ${CF_API_TOKEN:-}
+    labels:
+      - 'traefik.enable=true'
+      - 'traefik.docker.network=proxy-net'
+      - 'traefik.http.routers.business-qa.rule=Host(`${APP_HOST:-business-qa.tuckerjohnson.me}`)'
+      - 'traefik.http.routers.business-qa.entrypoints=web'
+      - 'traefik.http.services.business-qa.loadbalancer.server.port=8787'
+    networks: [proxy-net, internal]

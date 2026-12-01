@@ -6,7 +6,7 @@ import { access } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { Agent } from './agent/agent.ts';
 import { loadConfig } from './config.ts';
-import { OpenAiClient } from './llm/openai.ts';
+import { createLlmClient, describeModels } from './llm/providers.ts';
 import { attachWebSocket, closeWebSocket } from './server/ws.ts';
 import { createHttpServer } from './server/http.ts';
 import { loadTools } from './tools/database/definitions.ts';
@@ -35,8 +35,10 @@ async function main(): Promise<void> {
   const documents = config.aiSearch ? new AiSearchClient(config.aiSearch) : null;
   if (!documents) console.warn('[docs] CF_AI_SEARCH_INSTANCE not set; document search is off.');
 
+  console.log(`[llm] ${describeModels(config)}`);
+
   const agent = new Agent({
-    llm: new OpenAiClient(config.openai),
+    llm: createLlmClient(config),
     database,
     documents,
     documentsDescription:
@@ -54,7 +56,7 @@ async function main(): Promise<void> {
   const server = createHttpServer({
     agent,
     apiToken: config.apiToken,
-    status: { database: database !== null, documents: documents !== null },
+    status: { database: database !== null, documents: documents !== null, models: describeModels(config) },
     indexHtmlPath: fileURLToPath(new URL('../public/index.html', import.meta.url)),
   });
   const wss = await attachWebSocket(server, agent, config.apiToken);

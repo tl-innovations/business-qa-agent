@@ -38,7 +38,7 @@ flowchart LR
 
 1. **Route.** One call to OpenAI's [Decisions API](https://developers.openai.com/api/docs/guides/decisions) (`gpt-6-luna`) answers four questions at once: the question's purpose, and whether it needs the database, needs documents, or is too vague.
 2. **Choose tools.** A second Decisions call asks, for every tool you defined, "would this tool return data the question needs?". Tools above the threshold (at most 8) go forward, so the model only ever sees a short, relevant list.
-3. **Fill in parameters.** A Responses API call with **function calling** picks which of those tools to call (possibly the same one twice, e.g. to compare periods) and fills in their parameters. The model sees each tool's name, description and parameters, **never its SQL**. Arguments are validated (types, required, enums, ranges, real dates), with one retry on mistakes.
+3. **Fill in parameters.** A **function calling** request (OpenAI's Responses API by default, or Claude) picks which of those tools to call (possibly the same one twice, e.g. to compare periods) and fills in their parameters. The model sees each tool's name, description and parameters, **never its SQL**. Arguments are validated (types, required, enums, ranges, real dates), with one retry on mistakes.
 4. **Run your SQL** with the arguments bound as parameters, read-only, with a timeout and a row cap. Calls run in parallel.
 5. **Search documents** in [Cloudflare AI Search](https://developers.cloudflare.com/ai-search/) (formerly AutoRAG), in parallel with the database branch.
 6. **Write the answer.** The model gets each call's id, the arguments it ran with, and the output fields' names and descriptions, **but not the rows**. It writes merge fields where values belong. Document passages are included as text and cited `[D1]`.
@@ -59,6 +59,26 @@ npm start                     # http://127.0.0.1:8787
 ```
 
 Open `http://127.0.0.1:8787` for a small page that streams the steps, or call the API directly (below).
+
+### Try it on the sample database
+
+[`testdb/`](testdb/README.md) is a seeded PostgreSQL 17 database for a made-up field-service company: branches, technicians and sales reps, customers, 500 locations and about 8,200 service orders. It comes with 12 tools over it ([`testdb/tools.json`](testdb/tools.json)).
+
+```bash
+docker build -t business-qa-testdb testdb
+docker run -d --name qa-testdb -p 55432:5432 -e POSTGRES_PASSWORD=<admin> -e QA_READER_PASSWORD=<reader> business-qa-testdb
+# in .env:
+TOOLS_PATH=testdb/tools.json
+SERVICE_DATABASE_URL=postgres://qa_reader:<reader>@127.0.0.1:55432/fieldservice
+```
+
+To run the agent and the database together on a server (Docker, Portainer, Traefik), see [infra/HOME_SERVER.md](infra/HOME_SERVER.md).
+
+### Golden-question eval
+
+[`evals/golden.json`](evals/golden.json) holds 16 questions over the sample database, each with the expected route, tools and key arguments. `npm run eval` asks a running agent each one (`--url`, with `API_TOKEN` as the bearer token) and writes a log to `evals/runs/` (gitignored).
+
+The log keeps the answer template, the calls, their arguments and row counts, and the timings. It never keeps rows or the merged answer. Use it to compare models: run once with the defaults, then with `PLANNER_PROVIDER=anthropic` and `--label`.
 
 ## Defining tools
 
@@ -179,6 +199,9 @@ Everything is an environment variable; see [.env.example](.env.example) for the 
 | `OPENAI_API_KEY` | — | Required |
 | `OPENAI_DECISION_MODEL` | `gpt-6-luna` | Decisions API model (routing, tool selection) |
 | `OPENAI_MODEL` | `gpt-6-astra` | Responses API model (tool parameters, answer) |
+| `PLANNER_PROVIDER` / `ANSWER_PROVIDER` | `openai` | `anthropic` runs that step on Claude instead ([below](#using-claude-for-planning-and-answers)) |
+| `PLANNER_MODEL` / `ANSWER_MODEL` | `OPENAI_MODEL`, or `claude-opus-5-5` | Model for each step |
+| `ANTHROPIC_API_KEY` | — | Required when either step uses Claude |
 | `TOOLS_PATH` | `tools.json` | Your database tools; the database route is off if the file is missing |
 | `TOOL_SELECT_THRESHOLD` | `0.5` | Decisions probability needed to offer a tool to the model |
 | `MAX_TOOL_CALLS` | `4` | Most tool calls per question (1–8) |
@@ -188,9 +211,29 @@ Everything is an environment variable; see [.env.example](.env.example) for the 
 | `CF_AI_SEARCH_INSTANCE` | — | Turns document search on |
 | `API_TOKEN` | — | Bearer token; required off loopback |
 
+## Using Claude for planning and answers
+
+Routing and tool selection always run on OpenAI's Decisions API: it returns calibrated probabilities, and nothing else does that. The two steps that generate text can each run on Claude instead, independently:
+
+```bash
+PLANNER_PROVIDER=anthropic     # fill in tool parameters with Claude
+ANSWER_PROVIDER=anthropic      # write the answer with Claude
+ANTHROPIC_API_KEY=sk-ant-...
+# optional: PLANNER_MODEL / ANSWER_MODEL (default claude-opus-5-5), PLANNER_EFFORT / ANSWER_EFFORT (default medium)
+```
+
+The Claude client ([src/llm/anthropic.ts](src/llm/anthropic.ts)) uses the official `@anthropic-ai/sdk`:
+
+- adaptive thinking, with `output_config.effort` set per step;
+- strict tools. Nullable parameters are sent as `anyOf: [T, null]`, the form Claude's strict mode documents;
+- `tool_choice: auto` with a system-prompt instruction to answer only with tool calls. Current Claude models reject forced tool use, so if Claude replies without a call, it is asked once more;
+- server-side refusal fallbacks (`fallbacks: "default"`) on the models that support them. Turn them off with `ANTHROPIC_FALLBACKS=off`.
+
+A refusal, or a reply that hits `max_tokens`, fails the step the same way it does on OpenAI. Claude sees exactly what OpenAI would; the table below applies to both.
+
 ## What goes to the model provider
 
-| Sent to OpenAI | Never sent |
+| Sent to the model provider (OpenAI, or Claude for the steps set to it) | Never sent |
 |---|---|
 | The question, today's date | Database rows, or anything computed from them |
 | Tool names, descriptions and parameter definitions | Your SQL |
@@ -217,6 +260,7 @@ npm run lint           # oxlint, type-aware (zero warnings allowed); lint:fix ap
 npm run format         # oxfmt; format:check only reports
 npm run check          # format:check + lint + typecheck + test, the same as CI
 npm run tools:check    # validate tools.json; add -- --run to execute the examples
+npm run eval           # golden questions against a running agent (see above)
 npm run dev            # restart on file changes
 ```
 
@@ -231,8 +275,18 @@ CI runs, in order: TypeScript version check, `oxfmt --check`, `oxlint` (findings
 
 ## Status and limits
 
-Updated 2026-10-25.
+Updated 2026-11-30.
 
-- **Verified:** 71 tests pass; the example tools' SQL run against a real PostgreSQL 16 with sample data (NULL optional parameters, `LIMIT :limit`, date arithmetic, an injection attempt returning no rows); the full server run end to end against mock OpenAI and Cloudflare endpoints with no row values in any provider request; the demo page in a headless browser.
+- **2026-11-30:**
+  - Claude can run tool planning and answers.
+  - Added the sample field-service database, the home-server stack and the golden-question eval.
+  - Verified:
+    - 85 tests pass;
+    - the 12 sample tools pass `tools:check -- --run` against the seeded database;
+    - the Docker image runs the full path against the real database with Claude on both steps, against a local stand-in for the OpenAI and Anthropic APIs: the official SDK's real HTTP requests, strict tools with `anyOf` nullables, streamed text and merge fields;
+    - no row value appeared in any provider request;
+    - the eval ran in the container and caught every wrong tool, argument and route the stand-in produced.
+  - Real OpenAI and Claude calls are still to come, on the home server.
+- **Earlier:** 71 tests pass; the example tools' SQL run against a real PostgreSQL 16 with sample data (NULL optional parameters, `LIMIT :limit`, date arithmetic, an injection attempt returning no rows); the full server run end to end against mock OpenAI and Cloudflare endpoints with no row values in any provider request; the demo page in a headless browser.
 - **Not yet verified live:** real OpenAI and Cloudflare calls (request shapes follow their October 2026 docs; the Decisions API is new, so check its current status and fields), the `pg` and `mssql` drivers themselves, and the SQL Server tools on a real server.
 - **No conversation memory yet:** each question stands alone.

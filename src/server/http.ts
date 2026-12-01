@@ -23,7 +23,8 @@ export interface AskHandler {
 export interface HttpServerOptions {
   agent: AskHandler;
   apiToken: string | null;
-  status: { database: boolean; documents: boolean };
+  /** Reported by GET /health (no auth). `models` names the provider and model for each step. */
+  status: { database: boolean; documents: boolean; models?: string };
   /** Path to the demo page; null disables it. */
   indexHtmlPath: string | null;
 }

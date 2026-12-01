@@ -1,0 +1,120 @@
+{
+  "about": "Golden questions for the field-service test database (testdb/). Run with npm run eval. Each entry checks the route, the tools called and key argument values; every answer must also finish with no unresolved merge field. Dates are relative to the day the database was seeded, so only arguments with fixed values (branch, service line, sort order) are checked.",
+  "questions": [
+    {
+      "id": "pipeline_by_rep",
+      "question": "How much open pipeline does each sales rep have right now?",
+      "route": "database",
+      "tools": ["open_pipeline_by_rep"],
+      "rows": true
+    },
+    {
+      "id": "pipeline_one_branch",
+      "question": "Which reps in the North Metro branch have the biggest open pipeline?",
+      "route": "database",
+      "tools": ["open_pipeline_by_rep"],
+      "arguments": { "open_pipeline_by_rep": { "branch": "North Metro" } },
+      "rows": true
+    },
+    {
+      "id": "orders_by_status_this_year",
+      "question": "How many orders are scheduled, on hold or canceled this year, and what are they worth?",
+      "route": "database",
+      "tools": ["orders_by_status"],
+      "rows": true
+    },
+    {
+      "id": "lawn_revenue_by_month",
+      "question": "What was lawn and landscape revenue each month over the last year?",
+      "route": "database",
+      "tools": ["completed_revenue_by_month"],
+      "arguments": { "completed_revenue_by_month": { "service_line": "Lawn & Landscape" } },
+      "rows": true
+    },
+    {
+      "id": "revenue_compare_years",
+      "question": "How does completed revenue so far this year compare with the same months last year?",
+      "route": "database",
+      "anyTools": ["completed_revenue_by_month"],
+      "rows": true,
+      "note": "Expect two calls to completed_revenue_by_month (one per period) or one wide call."
+    },
+    {
+      "id": "workload_next_week",
+      "question": "Which technicians have the most work scheduled next week?",
+      "route": "database",
+      "tools": ["technician_workload"],
+      "rows": true
+    },
+    {
+      "id": "best_hvac_tech",
+      "question": "Who is our highest-rated HVAC technician this quarter?",
+      "route": "database",
+      "tools": ["technician_completion_stats"],
+      "arguments": { "technician_completion_stats": { "service_line": "HVAC", "sort_by": "avg_rating" } },
+      "rows": true
+    },
+    {
+      "id": "close_rate_last_quarter",
+      "question": "What was each sales rep's close rate last quarter?",
+      "route": "database",
+      "tools": ["sales_rep_performance"],
+      "arguments": { "sales_rep_performance": { "sort_by": "close_rate" } },
+      "rows": true
+    },
+    {
+      "id": "service_mix_this_year",
+      "question": "Which services brought in the most revenue this year?",
+      "route": "database",
+      "tools": ["service_mix"],
+      "rows": true
+    },
+    {
+      "id": "top_commercial_locations",
+      "question": "What were our ten most valuable commercial locations over the last 12 months?",
+      "route": "database",
+      "tools": ["top_locations_by_value"],
+      "arguments": { "top_locations_by_value": { "customer_type": "commercial", "limit": 10 } },
+      "rows": true
+    },
+    {
+      "id": "find_location_by_street",
+      "question": "Do we service anything on Oriole Ave in Eagan?",
+      "route": "database",
+      "tools": ["find_locations"]
+    },
+    {
+      "id": "location_history",
+      "question": "What work have we done at the Peterson Residence?",
+      "route": "database",
+      "anyTools": ["location_order_history", "find_locations"]
+    },
+    {
+      "id": "overdue_south_metro",
+      "question": "Which South Metro jobs are more than a week overdue?",
+      "route": "database",
+      "tools": ["overdue_scheduled_orders"],
+      "arguments": { "overdue_scheduled_orders": { "branch": "South Metro" } }
+    },
+    {
+      "id": "lost_quotes_east_metro",
+      "question": "Why did we lose quotes in East Metro this year?",
+      "route": "database",
+      "tools": ["cancellation_reasons"],
+      "arguments": { "cancellation_reasons": { "branch": "East Metro", "stage": "Lost quote" } },
+      "rows": true
+    },
+    {
+      "id": "general_knowledge",
+      "question": "What does SEER mean on an air conditioner?",
+      "route": "general",
+      "noTools": true
+    },
+    {
+      "id": "too_vague",
+      "question": "How are we doing?",
+      "route": "clarify",
+      "noTools": true
+    }
+  ]
+}

@@ -1,0 +1,1139 @@
+{
+  "sources": [
+    {
+      "name": "service",
+      "engine": "postgres",
+      "connectionEnv": "SERVICE_DATABASE_URL",
+      "description": "Field-service test database (testdb/): branches, technicians, sales reps, customers, locations and service orders for a made-up Twin Cities home and commercial services company."
+    }
+  ],
+  "tools": [
+    {
+      "name": "open_pipeline_by_rep",
+      "description": "Open sales pipeline per sales rep right now: quotes still waiting on the customer, plus booked work not yet completed (scheduled, in progress or on hold), with counts and estimated values. Use for pipeline, backlog, open quotes or \"how much is sold but not done yet\" questions by rep or branch.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only reps based in this branch (the rep's home branch).",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        }
+      ],
+      "sql": "SELECT e.full_name AS sales_rep,\n       e.branch_name AS branch,\n       COUNT(*) FILTER (WHERE o.status = 'quoted') AS open_quotes,\n       COALESCE(SUM(o.estimated_value) FILTER (WHERE o.status = 'quoted'), 0) AS open_quote_value,\n       COUNT(*) FILTER (WHERE o.status <> 'quoted') AS booked_orders,\n       COALESCE(SUM(o.estimated_value) FILTER (WHERE o.status <> 'quoted'), 0) AS booked_value,\n       SUM(o.estimated_value) AS pipeline_value\n  FROM reporting.v_orders o\n  JOIN reporting.v_employees e ON e.employee_id = o.sales_rep_id\n WHERE o.active_flag\n   AND o.status IN ('quoted', 'scheduled', 'in_progress', 'on_hold')\n   AND (:branch IS NULL OR e.branch_name = :branch)\n GROUP BY e.employee_id, e.full_name, e.branch_name\n ORDER BY pipeline_value DESC, sales_rep",
+      "output": [
+        {
+          "name": "sales_rep",
+          "description": "Sales rep's full name.",
+          "format": "text",
+          "label": "Sales rep"
+        },
+        {
+          "name": "branch",
+          "description": "The rep's home branch.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "open_quotes",
+          "description": "Quotes sent and still waiting on the customer.",
+          "format": "integer",
+          "label": "Open quotes"
+        },
+        {
+          "name": "open_quote_value",
+          "description": "Estimated value of the open quotes.",
+          "format": "currency",
+          "label": "Open quote value"
+        },
+        {
+          "name": "booked_orders",
+          "description": "Sold orders not yet completed: scheduled, in progress or on hold.",
+          "format": "integer",
+          "label": "Booked orders"
+        },
+        {
+          "name": "booked_value",
+          "description": "Estimated value of the booked orders.",
+          "format": "currency",
+          "label": "Booked value"
+        },
+        {
+          "name": "pipeline_value",
+          "description": "Open quote value plus booked value.",
+          "format": "currency",
+          "label": "Total pipeline"
+        }
+      ],
+      "resultDescription": "One row per sales rep who has open quotes or booked work, largest total pipeline value first.",
+      "example": {
+        "branch": null
+      }
+    },
+    {
+      "name": "orders_by_status",
+      "description": "Number of orders and their estimated and billed value per status (quoted, scheduled, in_progress, on_hold, completed, canceled), optionally only orders created in a date range, in one branch or in one service line. Use for \"how many orders are scheduled, open or canceled\" or any status breakdown.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "created_from",
+          "type": "date",
+          "description": "Only orders created on or after this day. Leave empty for all time.",
+          "required": false
+        },
+        {
+          "name": "created_to",
+          "type": "date",
+          "description": "Only orders created on or before this day. Leave empty for all time.",
+          "required": false
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only this service line.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        }
+      ],
+      "sql": "SELECT status,\n       COUNT(*) AS orders,\n       COALESCE(SUM(estimated_value), 0) AS estimated_value,\n       COALESCE(SUM(actual_value), 0) AS billed_value\n  FROM reporting.v_orders\n WHERE (:created_from IS NULL OR created_date >= :created_from)\n   AND (:created_to IS NULL OR created_date <= :created_to)\n   AND (:branch IS NULL OR branch_name = :branch)\n   AND (:service_line IS NULL OR service_line = :service_line)\n GROUP BY status\n ORDER BY array_position(ARRAY['quoted', 'scheduled', 'in_progress', 'on_hold', 'completed', 'canceled'], status)",
+      "output": [
+        {
+          "name": "status",
+          "description": "Order status: quoted, scheduled, in_progress, on_hold, completed or canceled.",
+          "format": "text",
+          "label": "Status"
+        },
+        {
+          "name": "orders",
+          "description": "Number of orders with this status.",
+          "format": "integer",
+          "label": "Orders"
+        },
+        {
+          "name": "estimated_value",
+          "description": "Total estimated (quoted) value of those orders.",
+          "format": "currency",
+          "label": "Estimated value"
+        },
+        {
+          "name": "billed_value",
+          "description": "Total billed value; only completed orders have one, so it is 0 for other statuses.",
+          "format": "currency",
+          "label": "Billed value"
+        }
+      ],
+      "resultDescription": "One row per status that has orders, in workflow order: quoted, scheduled, in_progress, on_hold, completed, canceled.",
+      "example": {
+        "created_from": "2026-01-01",
+        "created_to": "2026-11-30",
+        "branch": null,
+        "service_line": null
+      }
+    },
+    {
+      "name": "completed_revenue_by_month",
+      "description": "Billed revenue from completed orders per month over a date range (by completion date), with the number of completed orders, their estimated value, the average order value and the change from the month before. Optionally one service line or one branch. Use for revenue, sales trend, monthly or seasonal revenue, or \"how did last month compare\" questions.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First completion day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last completion day to include."
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only this service line.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        }
+      ],
+      "sql": "WITH monthly AS (\n  SELECT date_trunc('month', completed_date::timestamp)::date AS month,\n         COUNT(*) AS completed_orders,\n         SUM(actual_value) AS revenue,\n         SUM(estimated_value) AS estimated_value\n    FROM reporting.v_orders\n   WHERE status = 'completed'\n     AND completed_date BETWEEN :start_date AND :end_date\n     AND (:service_line IS NULL OR service_line = :service_line)\n     AND (:branch IS NULL OR branch_name = :branch)\n   GROUP BY 1\n)\nSELECT month,\n       completed_orders,\n       revenue,\n       estimated_value,\n       ROUND(revenue / completed_orders, 2) AS avg_order_value,\n       ROUND(revenue / NULLIF(LAG(revenue) OVER (ORDER BY month), 0) - 1, 4) AS change_vs_prior_month\n  FROM monthly\n ORDER BY month",
+      "output": [
+        {
+          "name": "month",
+          "description": "The month the orders were completed in.",
+          "format": "month",
+          "label": "Month"
+        },
+        {
+          "name": "completed_orders",
+          "description": "Orders completed in the month.",
+          "format": "integer",
+          "label": "Completed orders"
+        },
+        {
+          "name": "revenue",
+          "description": "Billed revenue of those orders.",
+          "format": "currency",
+          "label": "Revenue"
+        },
+        {
+          "name": "estimated_value",
+          "description": "What those orders were estimated at when sold.",
+          "format": "currency",
+          "label": "Estimated"
+        },
+        {
+          "name": "avg_order_value",
+          "description": "Revenue divided by completed orders.",
+          "format": "currency",
+          "label": "Avg order"
+        },
+        {
+          "name": "change_vs_prior_month",
+          "description": "Revenue change from the previous row (the month before); empty for the first month.",
+          "format": "percent",
+          "label": "vs prior month"
+        }
+      ],
+      "resultDescription": "One row per month that has completed orders, oldest month first. change_vs_prior_month is empty for the first month.",
+      "maxRows": 36,
+      "example": {
+        "start_date": "2025-12-01",
+        "end_date": "2026-11-30",
+        "service_line": null,
+        "branch": null
+      }
+    },
+    {
+      "name": "technician_workload",
+      "description": "Each technician's assigned orders and estimated hours for a range of scheduled dates, split into completed and still open (scheduled or in progress). Active technicians with nothing assigned are included. Use for workload, capacity, schedule, who is busiest or who has room next week.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First scheduled day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last scheduled day to include."
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only technicians based in this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only technicians in this trade.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        }
+      ],
+      "sql": "SELECT e.full_name AS technician,\n       e.branch_name AS branch,\n       e.service_line AS trade,\n       COUNT(o.order_id) AS assigned_orders,\n       COUNT(o.order_id) FILTER (WHERE o.status = 'completed') AS completed_orders,\n       COUNT(o.order_id) FILTER (WHERE o.status IN ('scheduled', 'in_progress')) AS open_orders,\n       ROUND(COALESCE(SUM(o.estimated_duration_minutes), 0) / 60.0, 1) AS estimated_hours\n  FROM reporting.v_employees e\n  LEFT JOIN reporting.v_orders o\n    ON o.technician_id = e.employee_id\n   AND o.status IN ('scheduled', 'in_progress', 'completed')\n   AND o.scheduled_date BETWEEN :start_date AND :end_date\n WHERE e.role = 'technician'\n   AND (:branch IS NULL OR e.branch_name = :branch)\n   AND (:service_line IS NULL OR e.service_line = :service_line)\n GROUP BY e.employee_id, e.full_name, e.branch_name, e.service_line, e.active\nHAVING e.active OR COUNT(o.order_id) > 0\n ORDER BY estimated_hours DESC, technician",
+      "output": [
+        {
+          "name": "technician",
+          "description": "Technician's full name.",
+          "format": "text",
+          "label": "Technician"
+        },
+        {
+          "name": "branch",
+          "description": "The technician's branch.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "trade",
+          "description": "The service line the technician works in.",
+          "format": "text",
+          "label": "Trade"
+        },
+        {
+          "name": "assigned_orders",
+          "description": "Orders assigned to the technician with a scheduled date in the range.",
+          "format": "integer",
+          "label": "Assigned"
+        },
+        {
+          "name": "completed_orders",
+          "description": "Of those, orders already completed.",
+          "format": "integer",
+          "label": "Completed"
+        },
+        {
+          "name": "open_orders",
+          "description": "Of those, orders still scheduled or in progress.",
+          "format": "integer",
+          "label": "Open"
+        },
+        {
+          "name": "estimated_hours",
+          "description": "Estimated hours of work across the assigned orders.",
+          "format": "number",
+          "label": "Est. hours"
+        }
+      ],
+      "resultDescription": "One row per technician (active technicians even with no work in the range), most estimated hours first.",
+      "example": {
+        "start_date": "2026-11-23",
+        "end_date": "2026-12-06",
+        "branch": null,
+        "service_line": null
+      }
+    },
+    {
+      "name": "technician_completion_stats",
+      "description": "Scorecard of completed work per technician for a date range (by completion date): jobs completed, customer ratings, billed value against the estimate and time on the job against the estimate. Use for technician performance, best or worst rated technician, who runs over on time, or who bills over the estimate.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First completion day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last completion day to include."
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only technicians based in this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only technicians in this trade.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        },
+        {
+          "name": "sort_by",
+          "type": "string",
+          "description": "How to rank technicians: completed_orders (most jobs), avg_rating (highest customer rating) or billed_value (most revenue).",
+          "required": false,
+          "default": "completed_orders",
+          "enum": ["completed_orders", "avg_rating", "billed_value"]
+        }
+      ],
+      "sql": "WITH stats AS (\n  SELECT e.full_name AS technician,\n         e.branch_name AS branch,\n         e.service_line AS trade,\n         COUNT(*) AS completed_orders,\n         COUNT(o.customer_rating) AS rated_orders,\n         ROUND(AVG(o.customer_rating), 2) AS avg_rating,\n         SUM(o.actual_value) AS billed_value,\n         SUM(o.estimated_value) AS estimated_value,\n         ROUND(SUM(o.actual_value) / NULLIF(SUM(o.estimated_value), 0) - 1, 4) AS billed_vs_estimate,\n         ROUND(SUM(o.actual_duration_minutes)::numeric / NULLIF(SUM(o.estimated_duration_minutes), 0) - 1, 4) AS time_vs_estimate\n    FROM reporting.v_orders o\n    JOIN reporting.v_employees e ON e.employee_id = o.technician_id\n   WHERE o.status = 'completed'\n     AND o.completed_date BETWEEN :start_date AND :end_date\n     AND (:branch IS NULL OR e.branch_name = :branch)\n     AND (:service_line IS NULL OR e.service_line = :service_line)\n   GROUP BY e.employee_id, e.full_name, e.branch_name, e.service_line\n)\nSELECT technician, branch, trade, completed_orders, rated_orders, avg_rating,\n       billed_value, estimated_value, billed_vs_estimate, time_vs_estimate\n  FROM stats\n ORDER BY CASE WHEN :sort_by = 'avg_rating' AND rated_orders >= 5 THEN avg_rating END DESC NULLS LAST,\n          CASE WHEN :sort_by = 'billed_value' THEN billed_value END DESC NULLS LAST,\n          completed_orders DESC,\n          technician",
+      "output": [
+        {
+          "name": "technician",
+          "description": "Technician's full name.",
+          "format": "text",
+          "label": "Technician"
+        },
+        {
+          "name": "branch",
+          "description": "The technician's branch.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "trade",
+          "description": "The service line the technician works in.",
+          "format": "text",
+          "label": "Trade"
+        },
+        {
+          "name": "completed_orders",
+          "description": "Orders the technician completed in the range.",
+          "format": "integer",
+          "label": "Completed"
+        },
+        {
+          "name": "rated_orders",
+          "description": "Of those, orders the customer rated.",
+          "format": "integer",
+          "label": "Rated"
+        },
+        {
+          "name": "avg_rating",
+          "description": "Average customer rating, 1 to 5; empty when no order was rated.",
+          "format": "number",
+          "label": "Avg rating"
+        },
+        {
+          "name": "billed_value",
+          "description": "Billed value of the completed orders.",
+          "format": "currency",
+          "label": "Billed"
+        },
+        {
+          "name": "estimated_value",
+          "description": "What the same orders were estimated at.",
+          "format": "currency",
+          "label": "Estimated"
+        },
+        {
+          "name": "billed_vs_estimate",
+          "description": "How far billed value ran above (positive) or below (negative) the estimate.",
+          "format": "percent",
+          "label": "Billed vs est."
+        },
+        {
+          "name": "time_vs_estimate",
+          "description": "How far time on the job ran over (positive) or under (negative) the estimated duration.",
+          "format": "percent",
+          "label": "Time vs est."
+        }
+      ],
+      "resultDescription": "One row per technician with completed orders in the range. Ordered by sort_by: most completed orders first (default), highest avg_rating first (technicians with fewer than 5 ratings last), or most billed_value first.",
+      "example": {
+        "start_date": "2026-09-01",
+        "end_date": "2026-11-30",
+        "branch": null,
+        "service_line": null,
+        "sort_by": "avg_rating"
+      }
+    },
+    {
+      "name": "sales_rep_performance",
+      "description": "Sales results per rep for quotes created in a date range: quotes written, won, lost, still open, close rate, and the estimated value won and lost. Visits generated by recurring plans are not quotes and are left out. Use for sales rep performance, close or win rate, win/loss, top salesperson, or who sold the most in a period.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First quote-creation day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last quote-creation day to include."
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only reps based in this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "sort_by",
+          "type": "string",
+          "description": "How to rank reps: won_value (most sold), close_rate (highest win rate) or quotes (most quotes).",
+          "required": false,
+          "default": "won_value",
+          "enum": ["won_value", "close_rate", "quotes"]
+        }
+      ],
+      "sql": "WITH reps AS (\n  SELECT e.full_name AS sales_rep,\n         e.branch_name AS branch,\n         e.active AS still_employed,\n         COUNT(*) AS quotes,\n         COUNT(*) FILTER (WHERE o.quote_outcome = 'won') AS won,\n         COUNT(*) FILTER (WHERE o.quote_outcome = 'lost') AS lost,\n         COUNT(*) FILTER (WHERE o.quote_outcome = 'open') AS still_open,\n         ROUND(COUNT(*) FILTER (WHERE o.quote_outcome = 'won')::numeric\n               / NULLIF(COUNT(*) FILTER (WHERE o.quote_outcome IN ('won', 'lost')), 0), 4) AS close_rate,\n         COALESCE(SUM(o.estimated_value) FILTER (WHERE o.quote_outcome = 'won'), 0) AS won_value,\n         COALESCE(SUM(o.estimated_value) FILTER (WHERE o.quote_outcome = 'lost'), 0) AS lost_value\n    FROM reporting.v_orders o\n    JOIN reporting.v_employees e ON e.employee_id = o.sales_rep_id\n   WHERE NOT o.is_plan_visit\n     AND o.created_date BETWEEN :start_date AND :end_date\n     AND (:branch IS NULL OR e.branch_name = :branch)\n   GROUP BY e.employee_id, e.full_name, e.branch_name, e.active\n)\nSELECT sales_rep, branch, still_employed, quotes, won, lost, still_open, close_rate, won_value, lost_value\n  FROM reps\n ORDER BY CASE WHEN :sort_by = 'close_rate' THEN close_rate END DESC NULLS LAST,\n          CASE WHEN :sort_by = 'quotes' THEN quotes END DESC NULLS LAST,\n          won_value DESC,\n          sales_rep",
+      "output": [
+        {
+          "name": "sales_rep",
+          "description": "Sales rep's full name.",
+          "format": "text",
+          "label": "Sales rep"
+        },
+        {
+          "name": "branch",
+          "description": "The rep's home branch.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "still_employed",
+          "description": "False if the rep has since left the company.",
+          "format": "boolean",
+          "label": "Still employed"
+        },
+        {
+          "name": "quotes",
+          "description": "Quotes created in the range.",
+          "format": "integer",
+          "label": "Quotes"
+        },
+        {
+          "name": "won",
+          "description": "Of those, quotes the customer accepted.",
+          "format": "integer",
+          "label": "Won"
+        },
+        {
+          "name": "lost",
+          "description": "Of those, quotes the customer turned down or never answered.",
+          "format": "integer",
+          "label": "Lost"
+        },
+        {
+          "name": "still_open",
+          "description": "Of those, quotes still waiting on the customer.",
+          "format": "integer",
+          "label": "Open"
+        },
+        {
+          "name": "close_rate",
+          "description": "Won divided by decided quotes (won plus lost); open quotes are left out.",
+          "format": "percent",
+          "label": "Close rate"
+        },
+        {
+          "name": "won_value",
+          "description": "Estimated value of the won quotes.",
+          "format": "currency",
+          "label": "Won value"
+        },
+        {
+          "name": "lost_value",
+          "description": "Estimated value of the lost quotes.",
+          "format": "currency",
+          "label": "Lost value"
+        }
+      ],
+      "resultDescription": "One row per sales rep with quotes created in the range. Ordered by sort_by: most won_value first (default), highest close_rate first, or most quotes first.",
+      "example": {
+        "start_date": "2026-07-01",
+        "end_date": "2026-09-30",
+        "branch": null,
+        "sort_by": "close_rate"
+      }
+    },
+    {
+      "name": "service_mix",
+      "description": "Completed work per service for a date range (by completion date): jobs, billed revenue, average job value, and each service's and each service line's share of revenue. Optionally one branch, one service line or one customer type. Use for service mix, which services or service lines make the most money, or residential versus commercial mix.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First completion day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last completion day to include."
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only this service line.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        },
+        {
+          "name": "customer_type",
+          "type": "string",
+          "description": "Only residential or only commercial customers.",
+          "required": false,
+          "enum": ["residential", "commercial"]
+        }
+      ],
+      "sql": "WITH mix AS (\n  SELECT service_line,\n         service_name,\n         COUNT(*) AS completed_orders,\n         SUM(actual_value) AS revenue\n    FROM reporting.v_orders\n   WHERE status = 'completed'\n     AND completed_date BETWEEN :start_date AND :end_date\n     AND (:branch IS NULL OR branch_name = :branch)\n     AND (:service_line IS NULL OR service_line = :service_line)\n     AND (:customer_type IS NULL OR customer_type = :customer_type)\n   GROUP BY service_line, service_name\n)\nSELECT service_line,\n       service_name AS service,\n       completed_orders,\n       revenue,\n       ROUND(revenue / completed_orders, 2) AS avg_order_value,\n       ROUND(revenue / NULLIF(SUM(revenue) OVER (), 0), 4) AS revenue_share,\n       ROUND(SUM(revenue) OVER (PARTITION BY service_line) / NULLIF(SUM(revenue) OVER (), 0), 4) AS service_line_share\n  FROM mix\n ORDER BY revenue DESC, service",
+      "output": [
+        {
+          "name": "service_line",
+          "description": "Service line: HVAC, Plumbing, Electrical, Lawn & Landscape, Cleaning or Gutter & Window.",
+          "format": "text",
+          "label": "Service line"
+        },
+        {
+          "name": "service",
+          "description": "Service name from the catalog.",
+          "format": "text",
+          "label": "Service"
+        },
+        {
+          "name": "completed_orders",
+          "description": "Orders for this service completed in the range.",
+          "format": "integer",
+          "label": "Jobs"
+        },
+        {
+          "name": "revenue",
+          "description": "Billed revenue for this service.",
+          "format": "currency",
+          "label": "Revenue"
+        },
+        {
+          "name": "avg_order_value",
+          "description": "Revenue divided by jobs.",
+          "format": "currency",
+          "label": "Avg job"
+        },
+        {
+          "name": "revenue_share",
+          "description": "This service's share of all revenue in the result.",
+          "format": "percent",
+          "label": "Share"
+        },
+        {
+          "name": "service_line_share",
+          "description": "The whole service line's share of all revenue in the result (same on every row of that line).",
+          "format": "percent",
+          "label": "Line share"
+        }
+      ],
+      "resultDescription": "One row per service with completed orders in the range, highest revenue first.",
+      "example": {
+        "start_date": "2026-01-01",
+        "end_date": "2026-11-30",
+        "branch": null,
+        "service_line": null,
+        "customer_type": null
+      }
+    },
+    {
+      "name": "top_locations_by_value",
+      "description": "Locations ranked by billed revenue from orders completed in a date range, with the customer, city, location type, branch and job count. Optionally one branch, one customer type or one service line. Use for best, biggest or most valuable locations, sites, properties or accounts.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First completion day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last completion day to include."
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "description": "How many locations to return.",
+          "required": false,
+          "default": 10,
+          "minimum": 1,
+          "maximum": 50
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "customer_type",
+          "type": "string",
+          "description": "Only residential or only commercial customers.",
+          "required": false,
+          "enum": ["residential", "commercial"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only revenue from this service line.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        }
+      ],
+      "sql": "SELECT location_id,\n       location_name AS location,\n       customer_name AS customer,\n       location_city AS city,\n       location_type,\n       branch_name AS branch,\n       COUNT(*) AS completed_orders,\n       SUM(actual_value) AS revenue,\n       MAX(completed_date) AS last_completed\n  FROM reporting.v_orders\n WHERE status = 'completed'\n   AND completed_date BETWEEN :start_date AND :end_date\n   AND (:branch IS NULL OR branch_name = :branch)\n   AND (:customer_type IS NULL OR customer_type = :customer_type)\n   AND (:service_line IS NULL OR service_line = :service_line)\n GROUP BY location_id, location_name, customer_name, location_city, location_type, branch_name\n ORDER BY revenue DESC, location\n LIMIT :limit",
+      "output": [
+        {
+          "name": "location_id",
+          "description": "Location id.",
+          "format": "integer",
+          "label": "ID"
+        },
+        {
+          "name": "location",
+          "description": "Location name.",
+          "format": "text",
+          "label": "Location"
+        },
+        {
+          "name": "customer",
+          "description": "Customer who owns the location.",
+          "format": "text",
+          "label": "Customer"
+        },
+        {
+          "name": "city",
+          "description": "City the location is in.",
+          "format": "text",
+          "label": "City"
+        },
+        {
+          "name": "location_type",
+          "description": "Kind of property: single_family, townhome, condo, multi_family, office, retail, restaurant, industrial, healthcare, school or church.",
+          "format": "text",
+          "label": "Type"
+        },
+        {
+          "name": "branch",
+          "description": "Branch that serves the location.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "completed_orders",
+          "description": "Orders completed at the location in the range.",
+          "format": "integer",
+          "label": "Jobs"
+        },
+        {
+          "name": "revenue",
+          "description": "Billed revenue at the location in the range.",
+          "format": "currency",
+          "label": "Revenue"
+        },
+        {
+          "name": "last_completed",
+          "description": "Most recent completion day in the range.",
+          "format": "date",
+          "label": "Last job"
+        }
+      ],
+      "resultDescription": "One row per location with completed orders in the range, highest revenue first, at most limit rows.",
+      "example": {
+        "start_date": "2025-12-01",
+        "end_date": "2026-11-30",
+        "limit": 10,
+        "branch": null,
+        "customer_type": null,
+        "service_line": null
+      }
+    },
+    {
+      "name": "location_order_history",
+      "description": "Order history for a location found by part of its name, part of its street address, or its location id: every quote and visit with service, status, dates, technician, sales rep, values and rating. Use for \"what have we done at X\", service history, past or upcoming visits at a property or address.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "location",
+          "type": "string",
+          "description": "Part of the location name (e.g. \"Peterson Residence\", \"Eagan Flats\"), part of the street address, or a location id.",
+          "maxLength": 100
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "description": "Only orders with this status.",
+          "required": false,
+          "enum": ["quoted", "scheduled", "in_progress", "on_hold", "completed", "canceled"]
+        },
+        {
+          "name": "since",
+          "type": "date",
+          "description": "Only orders scheduled (or, for quotes, created) on or after this day.",
+          "required": false
+        }
+      ],
+      "sql": "SELECT order_number,\n       location_name AS location,\n       location_address AS address,\n       location_city AS city,\n       service_name AS service,\n       status,\n       created_date,\n       scheduled_date,\n       completed_date,\n       technician_name AS technician,\n       sales_rep_name AS sales_rep,\n       estimated_value,\n       actual_value,\n       customer_rating,\n       canceled_reason\n  FROM reporting.v_orders\n WHERE (location_name ILIKE '%' || btrim(:location) || '%'\n        OR location_address ILIKE '%' || btrim(:location) || '%'\n        OR location_id::text = btrim(:location))\n   AND (:status IS NULL OR status = :status)\n   AND (:since IS NULL OR COALESCE(scheduled_date, created_date) >= :since)\n ORDER BY COALESCE(scheduled_date, created_date) DESC, order_number DESC",
+      "output": [
+        {
+          "name": "order_number",
+          "description": "Order number, e.g. SO-104512.",
+          "format": "text",
+          "label": "Order"
+        },
+        {
+          "name": "location",
+          "description": "Location name (several locations can match the search).",
+          "format": "text",
+          "label": "Location"
+        },
+        {
+          "name": "address",
+          "description": "Street address of the location.",
+          "format": "text",
+          "label": "Address"
+        },
+        {
+          "name": "city",
+          "description": "City of the location.",
+          "format": "text",
+          "label": "City"
+        },
+        {
+          "name": "service",
+          "description": "Service performed or quoted.",
+          "format": "text",
+          "label": "Service"
+        },
+        {
+          "name": "status",
+          "description": "quoted, scheduled, in_progress, on_hold, completed or canceled.",
+          "format": "text",
+          "label": "Status"
+        },
+        {
+          "name": "created_date",
+          "description": "Day the order or quote was created.",
+          "format": "date",
+          "label": "Created"
+        },
+        {
+          "name": "scheduled_date",
+          "description": "Day the work is or was scheduled; empty for quotes not yet sold.",
+          "format": "date",
+          "label": "Scheduled"
+        },
+        {
+          "name": "completed_date",
+          "description": "Day the work was completed; empty unless completed.",
+          "format": "date",
+          "label": "Completed"
+        },
+        {
+          "name": "technician",
+          "description": "Assigned technician, if any.",
+          "format": "text",
+          "label": "Technician"
+        },
+        {
+          "name": "sales_rep",
+          "description": "Sales rep on the order.",
+          "format": "text",
+          "label": "Sales rep"
+        },
+        {
+          "name": "estimated_value",
+          "description": "Estimated (quoted) value.",
+          "format": "currency",
+          "label": "Estimated"
+        },
+        {
+          "name": "actual_value",
+          "description": "Billed value; only on completed orders.",
+          "format": "currency",
+          "label": "Billed"
+        },
+        {
+          "name": "customer_rating",
+          "description": "Customer's rating from 1 to 5, when they gave one.",
+          "format": "integer",
+          "label": "Rating"
+        },
+        {
+          "name": "canceled_reason",
+          "description": "Why the order was canceled or the quote lost; empty otherwise.",
+          "format": "text",
+          "label": "Canceled because"
+        }
+      ],
+      "resultDescription": "One row per order at the matching location(s), newest first by scheduled day (or created day for quotes).",
+      "maxRows": 100,
+      "example": {
+        "location": "Bloomington Commons",
+        "status": null,
+        "since": null
+      }
+    },
+    {
+      "name": "find_locations",
+      "description": "Look up service locations by any words from the location name, customer name, street address, city or ZIP code; every word must match somewhere and case doesn't matter. Returns ids, addresses, branch, open orders and lifetime revenue. Use to find a customer, property or address, to check whether a location exists, or to list locations in a city.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "search",
+          "type": "string",
+          "description": "Words to look for, e.g. \"peterson\", \"riverbend eagan\", \"oriole ave\" or \"55124\".",
+          "maxLength": 100
+        },
+        {
+          "name": "city",
+          "type": "string",
+          "description": "Only locations in a city starting with this text.",
+          "required": false,
+          "maxLength": 60
+        },
+        {
+          "name": "include_inactive",
+          "type": "boolean",
+          "description": "Also return locations no longer serviced.",
+          "required": false,
+          "default": false
+        }
+      ],
+      "sql": "SELECT l.location_id,\n       l.location_name AS location,\n       l.customer_name AS customer,\n       l.customer_type,\n       l.address_line1 AS address,\n       l.city,\n       l.postal_code,\n       l.location_type,\n       l.branch_name AS branch,\n       l.active_flag AS active,\n       l.open_orders,\n       l.lifetime_revenue,\n       l.last_completed_date\n  FROM reporting.v_locations l\n WHERE NOT EXISTS (\n         SELECT 1\n           FROM regexp_split_to_table(btrim(:search), '\\s+') AS w(word)\n          WHERE w.word <> ''\n            AND concat_ws(' ', l.location_name, l.customer_name, l.address_line1, l.city, l.postal_code)\n                NOT ILIKE '%' || w.word || '%'\n       )\n   AND (:city IS NULL OR l.city ILIKE btrim(:city) || '%')\n   AND (COALESCE(:include_inactive, false) OR l.active_flag)\n ORDER BY (l.location_name ILIKE btrim(:search) || '%') DESC, l.location_name, l.location_id",
+      "output": [
+        {
+          "name": "location_id",
+          "description": "Location id (location_order_history accepts it).",
+          "format": "integer",
+          "label": "ID"
+        },
+        {
+          "name": "location",
+          "description": "Location name.",
+          "format": "text",
+          "label": "Location"
+        },
+        {
+          "name": "customer",
+          "description": "Customer who owns the location.",
+          "format": "text",
+          "label": "Customer"
+        },
+        {
+          "name": "customer_type",
+          "description": "residential or commercial.",
+          "format": "text",
+          "label": "Customer type"
+        },
+        {
+          "name": "address",
+          "description": "Street address.",
+          "format": "text",
+          "label": "Address"
+        },
+        {
+          "name": "city",
+          "description": "City.",
+          "format": "text",
+          "label": "City"
+        },
+        {
+          "name": "postal_code",
+          "description": "ZIP code.",
+          "format": "text",
+          "label": "ZIP"
+        },
+        {
+          "name": "location_type",
+          "description": "Kind of property: single_family, townhome, condo, multi_family, office, retail, restaurant, industrial, healthcare, school or church.",
+          "format": "text",
+          "label": "Type"
+        },
+        {
+          "name": "branch",
+          "description": "Branch that serves the location.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "active",
+          "description": "False if the location is no longer serviced.",
+          "format": "boolean",
+          "label": "Active"
+        },
+        {
+          "name": "open_orders",
+          "description": "Open quotes plus booked work not yet completed.",
+          "format": "integer",
+          "label": "Open orders"
+        },
+        {
+          "name": "lifetime_revenue",
+          "description": "Billed revenue at the location, all time.",
+          "format": "currency",
+          "label": "Lifetime revenue"
+        },
+        {
+          "name": "last_completed_date",
+          "description": "Most recent day work was completed there; empty if never.",
+          "format": "date",
+          "label": "Last job"
+        }
+      ],
+      "resultDescription": "One row per matching location: names that start with the search text first, then alphabetical by location name.",
+      "maxRows": 25,
+      "example": {
+        "search": "riverbend",
+        "city": null,
+        "include_inactive": false
+      }
+    },
+    {
+      "name": "overdue_scheduled_orders",
+      "description": "Booked orders whose scheduled day has passed but that are still marked scheduled (never started or closed out), as of today. Use for overdue, late, missed or past-due jobs and visits, or work that needs follow-up.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "min_days_overdue",
+          "type": "integer",
+          "description": "Only orders at least this many days past their scheduled day.",
+          "required": false,
+          "default": 1,
+          "minimum": 1,
+          "maximum": 365
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only this service line.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        }
+      ],
+      "sql": "SELECT order_number,\n       location_name AS location,\n       location_city AS city,\n       branch_name AS branch,\n       service_name AS service,\n       technician_name AS technician,\n       priority,\n       scheduled_date,\n       CURRENT_DATE - scheduled_date AS days_overdue,\n       estimated_value\n  FROM reporting.v_orders\n WHERE status = 'scheduled'\n   AND active_flag\n   AND CURRENT_DATE - scheduled_date >= :min_days_overdue\n   AND (:branch IS NULL OR branch_name = :branch)\n   AND (:service_line IS NULL OR service_line = :service_line)\n ORDER BY days_overdue DESC, estimated_value DESC, order_number",
+      "output": [
+        {
+          "name": "order_number",
+          "description": "Order number.",
+          "format": "text",
+          "label": "Order"
+        },
+        {
+          "name": "location",
+          "description": "Location name.",
+          "format": "text",
+          "label": "Location"
+        },
+        {
+          "name": "city",
+          "description": "City of the location.",
+          "format": "text",
+          "label": "City"
+        },
+        {
+          "name": "branch",
+          "description": "Branch that serves the location.",
+          "format": "text",
+          "label": "Branch"
+        },
+        {
+          "name": "service",
+          "description": "Service that was scheduled.",
+          "format": "text",
+          "label": "Service"
+        },
+        {
+          "name": "technician",
+          "description": "Technician assigned to the visit.",
+          "format": "text",
+          "label": "Technician"
+        },
+        {
+          "name": "priority",
+          "description": "low, normal, high or emergency.",
+          "format": "text",
+          "label": "Priority"
+        },
+        {
+          "name": "scheduled_date",
+          "description": "Day the work was scheduled for.",
+          "format": "date",
+          "label": "Scheduled"
+        },
+        {
+          "name": "days_overdue",
+          "description": "Days since the scheduled day.",
+          "format": "integer",
+          "label": "Days overdue"
+        },
+        {
+          "name": "estimated_value",
+          "description": "Estimated value of the order.",
+          "format": "currency",
+          "label": "Estimated"
+        }
+      ],
+      "resultDescription": "One row per overdue order, most days overdue first, then highest estimated value.",
+      "maxRows": 100,
+      "example": {
+        "min_days_overdue": 1,
+        "branch": null,
+        "service_line": null
+      }
+    },
+    {
+      "name": "cancellation_reasons",
+      "description": "Why orders were canceled in a date range (by cancellation day): count and estimated value per reason, split into lost quotes (never sold) and cancellations after booking. Use for lost deals, why quotes are lost, why customers cancel, or cancellation trends.",
+      "source": "service",
+      "parameters": [
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First cancellation day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last cancellation day to include."
+        },
+        {
+          "name": "stage",
+          "type": "string",
+          "description": "Only lost quotes, or only orders canceled after they were booked.",
+          "required": false,
+          "enum": ["Lost quote", "Canceled after booking"]
+        },
+        {
+          "name": "branch",
+          "type": "string",
+          "description": "Only this branch.",
+          "required": false,
+          "enum": ["North Metro", "East Metro", "South Metro"]
+        },
+        {
+          "name": "service_line",
+          "type": "string",
+          "description": "Only this service line.",
+          "required": false,
+          "enum": ["HVAC", "Plumbing", "Electrical", "Lawn & Landscape", "Cleaning", "Gutter & Window"]
+        }
+      ],
+      "sql": "WITH canceled AS (\n  SELECT canceled_reason,\n         CASE WHEN quote_outcome = 'lost' THEN 'Lost quote' ELSE 'Canceled after booking' END AS stage,\n         estimated_value\n    FROM reporting.v_orders\n   WHERE status = 'canceled'\n     AND canceled_date BETWEEN :start_date AND :end_date\n     AND (:branch IS NULL OR branch_name = :branch)\n     AND (:service_line IS NULL OR service_line = :service_line)\n)\nSELECT canceled_reason AS reason,\n       stage,\n       COUNT(*) AS canceled_orders,\n       SUM(estimated_value) AS estimated_value,\n       ROUND(COUNT(*)::numeric / SUM(COUNT(*)) OVER (), 4) AS share_of_cancellations\n  FROM canceled\n WHERE (:stage IS NULL OR stage = :stage)\n GROUP BY canceled_reason, stage\n ORDER BY canceled_orders DESC, reason",
+      "output": [
+        {
+          "name": "reason",
+          "description": "Cancellation or loss reason.",
+          "format": "text",
+          "label": "Reason"
+        },
+        {
+          "name": "stage",
+          "description": "Lost quote (never sold) or Canceled after booking.",
+          "format": "text",
+          "label": "Stage"
+        },
+        {
+          "name": "canceled_orders",
+          "description": "Orders canceled for this reason in the range.",
+          "format": "integer",
+          "label": "Canceled"
+        },
+        {
+          "name": "estimated_value",
+          "description": "Estimated value of those orders.",
+          "format": "currency",
+          "label": "Value lost"
+        },
+        {
+          "name": "share_of_cancellations",
+          "description": "Share of all cancellations in the result.",
+          "format": "percent",
+          "label": "Share"
+        }
+      ],
+      "resultDescription": "One row per reason and stage, most cancellations first.",
+      "example": {
+        "start_date": "2026-01-01",
+        "end_date": "2026-11-30",
+        "stage": null,
+        "branch": null,
+        "service_line": null
+      }
+    }
+  ]
+}

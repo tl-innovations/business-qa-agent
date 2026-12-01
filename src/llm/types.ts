@@ -1,4 +1,8 @@
-/** The model calls the agent needs. The OpenAI client implements this; tests use a fake. */
+/**
+ * The model calls the agent needs. Routing and tool selection always use OpenAI's Decisions API;
+ * tool planning and answer writing can each run on OpenAI or Claude (see src/llm/providers.ts).
+ * Tests use a fake.
+ */
 
 export type DecisionQuestion =
   | { type: 'predicate'; name: string; instructions: string }
@@ -49,14 +53,22 @@ export interface FunctionCall {
   arguments: string;
 }
 
-export interface LlmClient {
+export interface Decider {
   /** OpenAI Decisions API: typed answers (probabilities and choices), no generated text. */
   decide(input: string, questions: DecisionQuestion[], signal?: AbortSignal): Promise<DecisionAnswer[]>;
-  /** Responses API function calling: the model must call one or more of the given tools. Nothing is executed here. */
+}
+
+export interface ToolPlanner {
+  /** Function calling: the model calls one or more of the given tools. Nothing is executed here. */
   callTools(request: ToolCallRequest): Promise<FunctionCall[]>;
-  /** Responses API with streaming. Calls onDelta for each text fragment and resolves with the full text. */
+}
+
+export interface TextWriter {
+  /** Streaming text. Calls onDelta for each text fragment and resolves with the full text. */
   streamText(request: TextStreamRequest): Promise<string>;
 }
+
+export interface LlmClient extends Decider, ToolPlanner, TextWriter {}
 
 export class ModelRefusalError extends Error {
   constructor(message: string) {

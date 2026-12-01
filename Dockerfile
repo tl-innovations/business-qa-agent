@@ -1,7 +1,17 @@
 # The agent, for the home server (built there by Portainer; see infra/HOME_SERVER.md).
-# Node runs the TypeScript directly (type stripping), so there is no build step.
-FROM node:22-alpine
+# Node runs the server's TypeScript directly (type stripping); only the web UI is built.
 
+# 1. Build the web UI (React, Mantine, TanStack) into web/dist.
+FROM node:22-alpine AS web
+WORKDIR /build
+COPY package.json ./
+RUN npm install --no-audit --no-fund --no-package-lock
+COPY src ./src
+COPY web ./web
+RUN npm run web:build
+
+# 2. The server, with production dependencies only.
+FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 
@@ -10,6 +20,7 @@ RUN npm install --omit=dev --no-audit --no-fund --no-package-lock && npm cache c
 
 COPY src ./src
 COPY public ./public
+COPY --from=web /build/web/dist ./web/dist
 COPY scripts ./scripts
 COPY evals/golden.json ./evals/golden.json
 COPY tools.example.json ./

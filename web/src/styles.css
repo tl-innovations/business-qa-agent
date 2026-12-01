@@ -1,0 +1,71 @@
+body {
+  background: var(--mantine-color-body);
+}
+
+/* Answer markdown: keep tables readable and scrollable inside the card. */
+.bqa-answer table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.bqa-answer th,
+.bqa-answer td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+  white-space: nowrap;
+}
+.bqa-answer th {
+  text-align: left;
+  font-weight: 600;
+}
+.bqa-answer p:last-child {
+  margin-bottom: 0;
+}
+
+/* A blinking caret while the answer streams. */
+.bqa-caret::after {
+  content: '▍';
+  margin-left: 2px;
+  color: var(--mantine-primary-color-filled);
+  animation: bqa-blink 1s steps(2, start) infinite;
+}
+@keyframes bqa-blink {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bqa-caret::after {
+    animation: none;
+  }
+}
+
+.bqa-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Merge fields in the answer template. */
+.bqa-field {
+  background: var(--mantine-color-yellow-2);
+  color: var(--mantine-color-dark-9);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+[data-mantine-color-scheme='dark'] .bqa-field {
+  background: rgba(250, 176, 5, 0.22);
+  color: var(--mantine-color-yellow-2);
+}
+
+.bqa-history-link {
+  border-radius: var(--mantine-radius-sm);
+}
+
+/* The steps card follows the reader on wide screens (Mantine's lg breakpoint). */
+@media (min-width: 75em) {
+  .bqa-sticky {
+    position: sticky;
+    top: calc(var(--app-shell-header-height, 56px) + 16px);
+  }
+}

@@ -18,7 +18,7 @@ browser ──► Cloudflare (Access) ──► tunnel ──► Traefik (proxy-
 
 | Variable | What it is |
 |---|---|
-| `API_TOKEN` | Bearer token for `/ask`, `/ask/stream` and `/ws`. The demo page has a box for it. `openssl rand -hex 32` |
+| `API_TOKEN` | Bearer token for `/ask`, `/ask/stream` and `/ws`. The web UI asks for it in Settings (the gear icon). `openssl rand -hex 32` |
 | `TESTDB_ADMIN_PASSWORD` | Postgres superuser password (only used inside the stack) |
 | `QA_READER_PASSWORD` | Password of the read-only login the agent uses. **Letters and digits only**, since it goes into a connection URL. `openssl rand -hex 24` |
 | `OPENAI_API_KEY` | Always required: routing and tool selection use the Decisions API |
@@ -58,7 +58,7 @@ What it does need is **Cloudflare Access**, because Access is set up per hostnam
 2. Domain: `business-qa.tuckerjohnson.me`.
 3. Add the same GitHub-login policy the other private apps use.
 
-Without Access, anyone who finds the hostname gets the demo page. They would still need `API_TOKEN` to ask anything, but Access keeps the page and `/health` private too.
+Without Access, anyone who finds the hostname gets the web UI. They would still need `API_TOKEN` to ask anything, but Access keeps the page and `/health` private too.
 
 Check it from outside: `curl -sI https://business-qa.tuckerjohnson.me/health` should answer with a redirect to the Access login, not `200`.
 
@@ -73,7 +73,7 @@ docker logs <app container>                  # "[llm] routing openai gpt-6-luna 
 docker exec <app container> node scripts/check-tools.ts --run     # every tool's example runs read-only
 ```
 
-Then open `https://business-qa.tuckerjohnson.me`, sign in through Access, paste `API_TOKEN` into the token box, and ask:
+Then open `https://business-qa.tuckerjohnson.me`, sign in through Access, open Settings (the gear icon), paste `API_TOKEN`, and ask. Or pick one of the suggested questions:
 
 > Which sales rep has the most open pipeline right now?
 

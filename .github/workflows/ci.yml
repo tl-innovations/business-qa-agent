@@ -44,3 +44,5 @@ jobs:
 
       - run: npm run typecheck
       - run: npm test
+      - name: Build the web UI
+        run: npm run web:build

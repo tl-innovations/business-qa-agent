@@ -37,6 +37,13 @@ describe('tool definitions', () => {
     assert.match(text, /source "nope" isn't one of the sources/);
   });
 
+  it('accepts optional sample questions, up to ten short ones', () => {
+    assert.equal(problems([{ ...goodTool, questions: ['What was revenue last month?'] }]), '');
+    assert.match(problems([{ ...goodTool, questions: 'What?' }]), /questions must be a list/);
+    assert.match(problems([{ ...goodTool, questions: [''] }]), /questions must be a list/);
+    assert.match(problems([{ ...goodTool, questions: Array.from({ length: 11 }, () => 'Why?') }]), /up to 10/);
+  });
+
   it('cross-checks :params in the SQL against declared parameters', () => {
     const text = problems([
       { ...goodTool, sql: 'SELECT SUM(total) AS revenue FROM v WHERE d >= :start AND r = :region' },

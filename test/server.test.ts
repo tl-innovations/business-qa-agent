@@ -86,7 +86,7 @@ const post = (path: string, body: unknown, token: string | null = TOKEN) =>
 describe('HTTP API', () => {
   it('reports health without auth', async () => {
     const res = await fetch(`${base}/health`);
-    assert.deepEqual(await res.json(), { ok: true, database: true, documents: false });
+    assert.deepEqual(await res.json(), { ok: true, database: true, documents: false, auth: true });
   });
 
   it('requires the bearer token', async () => {

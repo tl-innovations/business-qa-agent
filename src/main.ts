@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Agent } from './agent/agent.ts';
 import { loadConfig } from './config.ts';
 import { createLlmClient, describeModels } from './llm/providers.ts';
+import { buildCatalog } from './server/catalog.ts';
 import { attachWebSocket, closeWebSocket } from './server/ws.ts';
 import { createHttpServer } from './server/http.ts';
 import { loadTools } from './tools/database/definitions.ts';
@@ -17,8 +18,10 @@ async function main(): Promise<void> {
   const config = loadConfig();
 
   let database: DatabaseService | null = null;
+  let toolSet: Awaited<ReturnType<typeof loadTools>> | null = null;
   if (await exists(config.database.toolsPath)) {
     const tools = await loadTools(config.database.toolsPath);
+    toolSet = tools;
     database = new DatabaseService(tools, {
       timeoutMs: config.database.queryTimeoutMs,
       maxRows: config.database.maxRows,
@@ -37,12 +40,17 @@ async function main(): Promise<void> {
 
   console.log(`[llm] ${describeModels(config)}`);
 
+  const documentsDescription =
+    process.env.DOCUMENTS_DESCRIPTION ?? 'company documents such as policies, procedures and contracts';
+  const webRoot = fileURLToPath(new URL('../web/dist', import.meta.url));
+  const hasWebUi = await exists(`${webRoot}/index.html`);
+  if (!hasWebUi) console.warn('[web] no web UI build (npm run web:build); serving the plain demo page at /.');
+
   const agent = new Agent({
     llm: createLlmClient(config),
     database,
     documents,
-    documentsDescription:
-      process.env.DOCUMENTS_DESCRIPTION ?? 'company documents such as policies, procedures and contracts',
+    documentsDescription,
     timezone: config.timezone,
     locale: config.format.locale,
     currency: config.format.currency,
@@ -58,6 +66,12 @@ async function main(): Promise<void> {
     apiToken: config.apiToken,
     status: { database: database !== null, documents: documents !== null, models: describeModels(config) },
     indexHtmlPath: fileURLToPath(new URL('../public/index.html', import.meta.url)),
+    webRoot: hasWebUi ? webRoot : null,
+    catalog: buildCatalog(toolSet, {
+      format: { locale: config.format.locale, currency: config.format.currency, timeZone: config.timezone },
+      showSql: config.database.showSql,
+      documents: { enabled: documents !== null, description: documentsDescription },
+    }),
   });
   const wss = await attachWebSocket(server, agent, config.apiToken);
 

@@ -87,6 +87,8 @@ export interface DbTool {
   maxRows?: number;
   /** Example arguments, used by `npm run tools:check -- --run`. */
   example?: Record<string, string | number | boolean | null>;
+  /** Sample questions this tool answers, shown in the web UI's tool catalog and suggestions. Never sent to the model. */
+  questions?: string[];
 }
 
 export interface ToolSet {
@@ -167,6 +169,14 @@ export function validateTools(value: unknown): ToolSet {
       (!Number.isInteger(tool.maxRows) || (tool.maxRows as number) < 1 || (tool.maxRows as number) > 10_000)
     ) {
       problems.push(`${where}: maxRows must be a whole number from 1 to 10000.`);
+    }
+    if (
+      tool.questions !== undefined &&
+      (!Array.isArray(tool.questions) ||
+        tool.questions.length > 10 ||
+        !tool.questions.every((q) => typeof q === 'string' && q.trim() !== '' && q.length <= 300))
+    ) {
+      problems.push(`${where}: questions must be a list of up to 10 sample questions (text, 300 characters at most).`);
     }
 
     // Parameters

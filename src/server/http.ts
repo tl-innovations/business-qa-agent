@@ -1,20 +1,25 @@
 /**
  * HTTP API (node:http, no framework):
  *
- *   GET  /health        → { ok, database, documents }
+ *   GET  /health        → { ok, database, documents, models, auth }  (auth: whether a bearer token is required)
+ *   GET  /tools         → the tool catalog for the web UI (see catalog.ts)
  *   POST /ask           → { runId, answer, citations, events }       (waits for the whole run)
  *   POST /ask/stream    → text/event-stream, one SSE event per agent event as it happens
- *   GET  /              → the demo page in public/index.html
+ *   GET  /…             → the web UI (web/dist, built with `npm run web:build`); any other path
+ *                         without a file extension gets its index.html, for client-side routes.
+ *                         Without a build, GET / serves the plain demo page in public/index.html.
  *
  * WebSocket streaming on /ws is attached separately (see ws.ts).
- * All /ask routes need `Authorization: Bearer <API_TOKEN>` when API_TOKEN is set.
+ * /tools and the /ask routes need `Authorization: Bearer <API_TOKEN>` when API_TOKEN is set.
  */
 
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { extname, posix, resolve, sep } from 'node:path';
 import { errorMessage, type AgentEvent, type EventSink } from '../events.ts';
 import { MAX_QUESTION_LENGTH, type AgentResult } from '../agent/agent.ts';
+import type { Catalog } from './catalog.ts';
 
 export interface AskHandler {
   ask(question: string, emit: EventSink, signal?: AbortSignal): Promise<AgentResult>;
@@ -25,9 +30,33 @@ export interface HttpServerOptions {
   apiToken: string | null;
   /** Reported by GET /health (no auth). `models` names the provider and model for each step. */
   status: { database: boolean; documents: boolean; models?: string };
-  /** Path to the demo page; null disables it. */
+  /** Path to the plain demo page, used when there's no web UI build; null disables it. */
   indexHtmlPath: string | null;
+  /** The built web UI (web/dist); null when it hasn't been built. */
+  webRoot?: string | null;
+  /** Returned by GET /tools. */
+  catalog?: Catalog;
 }
+
+/** Paths the API owns; everything else may belong to the web UI. */
+const API_PATHS = new Set(['/ask', '/ask/stream', '/health', '/tools', '/ws']);
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+/** Mantine sets inline style attributes, so styles allow 'unsafe-inline'; scripts don't. */
+const APP_CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 const MAX_BODY_BYTES = 16 * 1024;
 const HEARTBEAT_MS = 15_000;
@@ -46,7 +75,18 @@ async function handle(req: IncomingMessage, res: ServerResponse, options: HttpSe
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method === 'GET' && url.pathname === '/health') {
-    return sendJson(res, 200, { ok: true, ...options.status });
+    return sendJson(res, 200, { ok: true, ...options.status, auth: options.apiToken !== null });
+  }
+
+  if (req.method === 'GET' && url.pathname === '/tools') {
+    if (!isAuthorized(req.headers.authorization, options.apiToken)) {
+      return sendJson(res, 401, { error: 'Missing or wrong bearer token.' }, { 'WWW-Authenticate': 'Bearer' });
+    }
+    return sendJson(res, 200, options.catalog ?? { tools: [] }, { 'Cache-Control': 'no-store' });
+  }
+
+  if (req.method === 'GET' && options.webRoot && !API_PATHS.has(url.pathname)) {
+    if (await serveWebUi(res, url.pathname, options.webRoot)) return;
   }
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
@@ -78,6 +118,57 @@ async function handle(req: IncomingMessage, res: ServerResponse, options: HttpSe
   }
 
   sendJson(res, 404, { error: 'Not found' });
+}
+
+/**
+ * Serve a file from the web UI build, or its index.html for a client-side route (a path with no
+ * file extension). Returns false when nothing matched, so the caller can answer 404.
+ */
+async function serveWebUi(res: ServerResponse, pathname: string, webRoot: string): Promise<boolean> {
+  const root = resolve(webRoot);
+  const file = resolveInside(root, pathname);
+  if (file && (await isFile(file))) {
+    const isIndex = file === resolve(root, 'index.html');
+    res.writeHead(200, {
+      'Content-Type': CONTENT_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'Cache-Control': pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      ...(isIndex ? { 'Content-Security-Policy': APP_CSP } : {}),
+    });
+    res.end(await readFile(file));
+    return true;
+  }
+  if (extname(pathname) !== '') return false;
+  const index = resolve(root, 'index.html');
+  if (!(await isFile(index))) return false;
+  res.writeHead(200, {
+    'Content-Type': CONTENT_TYPES['.html']!,
+    'Cache-Control': 'no-cache',
+    'Content-Security-Policy': APP_CSP,
+  });
+  res.end(await readFile(index));
+  return true;
+}
+
+/** The file a URL path names inside root, or null if it would escape root or can't be decoded. */
+export function resolveInside(root: string, pathname: string): string | null {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  // Backslashes are path separators on Windows; a URL path never needs one.
+  if (decoded.includes('\0') || decoded.includes('\\')) return null;
+  const full = resolve(root, `.${posix.normalize(`/${decoded}`)}`);
+  return full.startsWith(root + sep) ? full : null;
+}
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 async function askJson(req: IncomingMessage, res: ServerResponse, agent: AskHandler, question: string): Promise<void> {

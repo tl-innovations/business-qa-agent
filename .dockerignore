@@ -11,3 +11,4 @@ evals/runs
 testdb/*.sql
 testdb/*.sh
 testdb/Dockerfile
+web/dist

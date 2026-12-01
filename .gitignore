@@ -5,6 +5,8 @@ node_modules/
 # Your real tools describe your business schema; keep them out of git unless you mean to share them.
 tools.json
 coverage/
+# Web UI build (npm run web:build)
+web/dist/
 *.log
 
 # Eval run logs (no row data, but kept local by default)

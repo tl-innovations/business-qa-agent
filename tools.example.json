@@ -19,8 +19,16 @@
       "description": "Invoiced revenue and invoice count per month for a date range, excluding void invoices. Use for revenue, sales or billing totals over time.",
       "source": "sales",
       "parameters": [
-        { "name": "start_date", "type": "date", "description": "First day to include." },
-        { "name": "end_date", "type": "date", "description": "Last day to include." },
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last day to include."
+        },
         {
           "name": "region",
           "type": "string",
@@ -31,7 +39,12 @@
       ],
       "sql": "SELECT date_trunc('month', invoice_date)::date AS month,\n       COALESCE(SUM(total_amount) FILTER (WHERE status <> 'void'), 0) AS revenue,\n       COUNT(*) FILTER (WHERE status <> 'void') AS invoices\n  FROM reporting.v_invoices\n WHERE invoice_date BETWEEN :start_date AND :end_date\n   AND (:region IS NULL OR region = :region)\n GROUP BY 1\n ORDER BY 1",
       "output": [
-        { "name": "month", "description": "The month.", "format": "month", "label": "Month" },
+        {
+          "name": "month",
+          "description": "The month.",
+          "format": "month",
+          "label": "Month"
+        },
         {
           "name": "revenue",
           "description": "Invoiced revenue in the month, excluding void invoices.",
@@ -46,7 +59,12 @@
         }
       ],
       "resultDescription": "One row per month that has invoices, oldest month first.",
-      "example": { "start_date": "2026-01-01", "end_date": "2026-12-31", "region": null }
+      "example": {
+        "start_date": "2026-01-01",
+        "end_date": "2026-12-31",
+        "region": null
+      },
+      "questions": ["What was revenue by month this year?"]
     },
     {
       "name": "top_unpaid_customers",
@@ -72,7 +90,11 @@
       ],
       "sql": "SELECT customer_name,\n       SUM(total_amount - amount_paid) AS balance,\n       COUNT(*) AS open_invoices\n  FROM reporting.v_invoices\n WHERE status NOT IN ('paid', 'void')\n   AND (:region IS NULL OR region = :region)\n GROUP BY customer_name\nHAVING SUM(total_amount - amount_paid) > 0\n ORDER BY balance DESC\n LIMIT :limit",
       "output": [
-        { "name": "customer_name", "description": "Customer's business name.", "label": "Customer" },
+        {
+          "name": "customer_name",
+          "description": "Customer's business name.",
+          "label": "Customer"
+        },
         {
           "name": "balance",
           "description": "Unpaid balance across the customer's open invoices.",
@@ -87,14 +109,22 @@
         }
       ],
       "resultDescription": "One row per customer with an unpaid balance, largest balance first.",
-      "example": { "limit": 5, "region": null }
+      "example": {
+        "limit": 5,
+        "region": null
+      },
+      "questions": ["Which customers owe us the most?"]
     },
     {
       "name": "overdue_invoices",
       "description": "Invoices past their due date that aren't fully paid, as of a date. Use for overdue, late or past-due invoice questions.",
       "source": "sales",
       "parameters": [
-        { "name": "as_of", "type": "date", "description": "The date to measure lateness on; usually today." },
+        {
+          "name": "as_of",
+          "type": "date",
+          "description": "The date to measure lateness on; usually today."
+        },
         {
           "name": "region",
           "type": "string",
@@ -105,10 +135,28 @@
       ],
       "sql": "SELECT invoice_number,\n       customer_name,\n       due_date,\n       total_amount - amount_paid AS balance,\n       :as_of - due_date AS days_overdue\n  FROM reporting.v_invoices\n WHERE due_date < :as_of\n   AND status NOT IN ('paid', 'void')\n   AND (:region IS NULL OR region = :region)\n ORDER BY days_overdue DESC, invoice_number",
       "output": [
-        { "name": "invoice_number", "description": "Invoice number.", "label": "Invoice" },
-        { "name": "customer_name", "description": "Customer's business name.", "label": "Customer" },
-        { "name": "due_date", "description": "Date payment was due.", "format": "date", "label": "Due" },
-        { "name": "balance", "description": "Amount still unpaid.", "format": "currency", "label": "Balance" },
+        {
+          "name": "invoice_number",
+          "description": "Invoice number.",
+          "label": "Invoice"
+        },
+        {
+          "name": "customer_name",
+          "description": "Customer's business name.",
+          "label": "Customer"
+        },
+        {
+          "name": "due_date",
+          "description": "Date payment was due.",
+          "format": "date",
+          "label": "Due"
+        },
+        {
+          "name": "balance",
+          "description": "Amount still unpaid.",
+          "format": "currency",
+          "label": "Balance"
+        },
         {
           "name": "days_overdue",
           "description": "Days past the due date.",
@@ -118,7 +166,11 @@
       ],
       "resultDescription": "One row per overdue invoice, most overdue first.",
       "maxRows": 100,
-      "example": { "as_of": "2026-10-25", "region": null }
+      "example": {
+        "as_of": "2026-10-25",
+        "region": null
+      },
+      "questions": ["Which invoices are overdue right now?"]
     },
     {
       "name": "invoice_details",
@@ -134,17 +186,40 @@
       ],
       "sql": "SELECT invoice_number, customer_name, invoice_date, due_date, total_amount, amount_paid, status\n  FROM reporting.v_invoices\n WHERE invoice_number = :invoice_number",
       "output": [
-        { "name": "invoice_number", "description": "Invoice number.", "label": "Invoice" },
-        { "name": "customer_name", "description": "Customer's business name.", "label": "Customer" },
-        { "name": "invoice_date", "description": "Date issued.", "format": "date", "label": "Issued" },
-        { "name": "due_date", "description": "Date payment is due.", "format": "date", "label": "Due" },
+        {
+          "name": "invoice_number",
+          "description": "Invoice number.",
+          "label": "Invoice"
+        },
+        {
+          "name": "customer_name",
+          "description": "Customer's business name.",
+          "label": "Customer"
+        },
+        {
+          "name": "invoice_date",
+          "description": "Date issued.",
+          "format": "date",
+          "label": "Issued"
+        },
+        {
+          "name": "due_date",
+          "description": "Date payment is due.",
+          "format": "date",
+          "label": "Due"
+        },
         {
           "name": "total_amount",
           "description": "Invoice total including tax.",
           "format": "currency",
           "label": "Total"
         },
-        { "name": "amount_paid", "description": "Amount paid so far.", "format": "currency", "label": "Paid" },
+        {
+          "name": "amount_paid",
+          "description": "Amount paid so far.",
+          "format": "currency",
+          "label": "Paid"
+        },
         {
           "name": "status",
           "description": "Payment status: draft, sent, partially_paid, paid or void.",
@@ -152,7 +227,10 @@
         }
       ],
       "resultDescription": "One row for the invoice, or no rows if the number doesn't exist.",
-      "example": { "invoice_number": "INV-1002" }
+      "example": {
+        "invoice_number": "INV-1002"
+      },
+      "questions": ["What's the status of invoice INV-1042?"]
     },
     {
       "name": "open_tickets_by_priority",
@@ -161,7 +239,11 @@
       "parameters": [],
       "sql": "SELECT priority, COUNT(*) AS open_tickets\n  FROM dbo.v_tickets\n WHERE status <> 'closed'\n GROUP BY priority\n ORDER BY CASE priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END",
       "output": [
-        { "name": "priority", "description": "Ticket priority: urgent, high, normal or low.", "label": "Priority" },
+        {
+          "name": "priority",
+          "description": "Ticket priority: urgent, high, normal or low.",
+          "label": "Priority"
+        },
         {
           "name": "open_tickets",
           "description": "Open tickets with this priority.",
@@ -170,15 +252,24 @@
         }
       ],
       "resultDescription": "One row per priority that has open tickets, most urgent first.",
-      "example": {}
+      "example": {},
+      "questions": ["How many open support tickets do we have by priority?"]
     },
     {
       "name": "resolution_time_by_category",
       "description": "Average hours to resolve support tickets closed in a date range, per ticket category.",
       "source": "support",
       "parameters": [
-        { "name": "start_date", "type": "date", "description": "First closing day to include." },
-        { "name": "end_date", "type": "date", "description": "Last closing day to include." }
+        {
+          "name": "start_date",
+          "type": "date",
+          "description": "First closing day to include."
+        },
+        {
+          "name": "end_date",
+          "type": "date",
+          "description": "Last closing day to include."
+        }
       ],
       "sql": "SELECT category,\n       AVG(CAST(hours_to_resolve AS float)) AS avg_hours,\n       COUNT(*) AS closed_tickets\n  FROM dbo.v_tickets\n WHERE closed_at >= :start_date\n   AND closed_at < DATEADD(day, 1, :end_date)\n GROUP BY category\n ORDER BY avg_hours DESC",
       "output": [
@@ -201,7 +292,11 @@
         }
       ],
       "resultDescription": "One row per category with closed tickets, slowest first.",
-      "example": { "start_date": "2026-07-01", "end_date": "2026-09-30" }
+      "example": {
+        "start_date": "2026-07-01",
+        "end_date": "2026-09-30"
+      },
+      "questions": ["How long did support tickets take to resolve last quarter, by category?"]
     }
   ]
 }

@@ -69,7 +69,11 @@
       "resultDescription": "One row per sales rep who has open quotes or booked work, largest total pipeline value first.",
       "example": {
         "branch": null
-      }
+      },
+      "questions": [
+        "How much open pipeline does each sales rep have right now?",
+        "Which North Metro reps have the biggest open pipeline?"
+      ]
     },
     {
       "name": "orders_by_status",
@@ -136,7 +140,11 @@
         "created_to": "2026-11-30",
         "branch": null,
         "service_line": null
-      }
+      },
+      "questions": [
+        "How many orders are scheduled, on hold or canceled this year?",
+        "What's the value of HVAC orders by status this quarter?"
+      ]
     },
     {
       "name": "completed_revenue_by_month",
@@ -214,7 +222,11 @@
         "end_date": "2026-11-30",
         "service_line": null,
         "branch": null
-      }
+      },
+      "questions": [
+        "What was lawn and landscape revenue each month over the last year?",
+        "How did completed revenue trend by month in South Metro this year?"
+      ]
     },
     {
       "name": "technician_workload",
@@ -297,7 +309,11 @@
         "end_date": "2026-12-06",
         "branch": null,
         "service_line": null
-      }
+      },
+      "questions": [
+        "Which technicians have the most work scheduled next week?",
+        "How busy are the plumbing technicians over the next 30 days?"
+      ]
     },
     {
       "name": "technician_completion_stats",
@@ -407,7 +423,11 @@
         "branch": null,
         "service_line": null,
         "sort_by": "avg_rating"
-      }
+      },
+      "questions": [
+        "Who is our highest-rated HVAC technician this quarter?",
+        "Which technicians completed the most jobs last month?"
+      ]
     },
     {
       "name": "sales_rep_performance",
@@ -509,7 +529,8 @@
         "end_date": "2026-09-30",
         "branch": null,
         "sort_by": "close_rate"
-      }
+      },
+      "questions": ["What was each rep's close rate last quarter?", "Which rep won the most quote value this year?"]
     },
     {
       "name": "service_mix",
@@ -600,7 +621,11 @@
         "branch": null,
         "service_line": null,
         "customer_type": null
-      }
+      },
+      "questions": [
+        "Which services brought in the most revenue this year?",
+        "What's the service mix for commercial customers in East Metro?"
+      ]
     },
     {
       "name": "top_locations_by_value",
@@ -713,7 +738,11 @@
         "branch": null,
         "customer_type": null,
         "service_line": null
-      }
+      },
+      "questions": [
+        "What were our ten most valuable commercial locations in the last 12 months?",
+        "Which residential locations brought in the most HVAC revenue this year?"
+      ]
     },
     {
       "name": "location_order_history",
@@ -839,7 +868,11 @@
         "location": "Bloomington Commons",
         "status": null,
         "since": null
-      }
+      },
+      "questions": [
+        "What have we done at the Peterson Residence?",
+        "Show the completed orders at Lakeview Medical Plaza since January."
+      ]
     },
     {
       "name": "find_locations",
@@ -954,7 +987,8 @@
         "search": "riverbend",
         "city": null,
         "include_inactive": false
-      }
+      },
+      "questions": ["Do we service anything on Oriole Ave in Eagan?", "Which locations do we have in Woodbury?"]
     },
     {
       "name": "overdue_scheduled_orders",
@@ -1054,7 +1088,8 @@
         "min_days_overdue": 1,
         "branch": null,
         "service_line": null
-      }
+      },
+      "questions": ["Which South Metro jobs are more than a week overdue?", "Are any HVAC jobs overdue right now?"]
     },
     {
       "name": "cancellation_reasons",
@@ -1133,7 +1168,8 @@
         "stage": null,
         "branch": null,
         "service_line": null
-      }
+      },
+      "questions": ["Why did we lose quotes in East Metro this year?", "Why were booked jobs canceled last quarter?"]
     }
   ]
 }

@@ -367,5 +367,7 @@ Updated 2026-12-01.
     - the eval ran in the container and caught every wrong tool, argument and route the stand-in produced.
   - Real OpenAI and Claude calls are still to come, on the home server.
 - **Earlier:** 71 tests pass; the example tools' SQL run against a real PostgreSQL 16 with sample data (NULL optional parameters, `LIMIT :limit`, date arithmetic, an injection attempt returning no rows); the full server run end to end against mock OpenAI and Cloudflare endpoints with no row values in any provider request; the demo page in a headless browser.
-- **Not yet verified live:** real OpenAI and Cloudflare calls (request shapes follow their October 2026 docs; the Decisions API is new, so check its current status and fields), the `pg` and `mssql` drivers themselves, and the SQL Server tools on a real server.
+- **Not yet verified live:**
+  - real OpenAI, Claude and Cloudflare calls (request shapes follow their current docs; the Decisions API is new, so check its current status and fields);
+  - the `mssql` driver, and the SQL Server tools on a real server. (The `pg` driver is covered by the 2026-11-30 run against the sample database.)
 - **No conversation memory yet:** each question stands alone.

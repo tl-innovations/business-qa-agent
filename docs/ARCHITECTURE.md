@@ -7,9 +7,12 @@ src/
   main.ts                    wires config → clients → agent → HTTP + WebSocket
   config.ts                  environment variables, validated, with safe defaults
   events.ts                  the event types every transport sends; runStep() wraps each step
+  text.ts                    toText(): any value as readable text
   llm/
     types.ts                 LlmClient interface (decide / callTools / streamText)
     openai.ts                fetch-based OpenAI client: Decisions API + Responses API (+ SSE parser)
+    anthropic.ts             Claude (official SDK) for planning and answers; refusal fallbacks
+    providers.ts             picks OpenAI or Claude for each step from the config
   agent/
     router.ts                purpose + which routes (one Decisions call)
     agent.ts                 orchestrator: branches in parallel, answer streamed through the merger
@@ -27,13 +30,21 @@ src/
     documents/
       aiSearch.ts            Cloudflare AI Search /search client
   server/
-    http.ts                  /health, /ask, /ask/stream (SSE), demo page
+    http.ts                  /health, /tools, /ask, /ask/stream (SSE), the web UI's files
+    catalog.ts               the tool catalog GET /tools returns (no connection details)
     ws.ts                    /ws protocol
-scripts/check-tools.ts       validate tools.json; optionally run each example
-public/index.html            demo page (no build, no external assets)
+web/                         the web UI: React 19, Mantine 9, TanStack Query/Router/Table, built by Vite
+  src/lib/                   pure logic (SSE parser, run reducer, CSV, formatting), tested with the server
+  src/api/ state/ pages/ components/
+scripts/
+  check-tools.ts             validate tools.json; optionally run each example
+  eval.ts                    golden questions against a running agent (evals/golden.json)
+public/index.html            fallback demo page when there is no web/dist build
+testdb/                      sample field-service Postgres database and its 12 tools
+infra/                       Portainer stack and home-server guide
 ```
 
-Only `pg`, `mssql` and `ws` are runtime dependencies, each loaded lazily, so the core runs and tests without them. OpenAI and Cloudflare are called with `fetch`.
+The runtime dependencies are `pg`, `mssql`, `ws` and `@anthropic-ai/sdk`. The three database and socket packages are loaded lazily, so the core runs and tests without them. OpenAI and Cloudflare are called with `fetch`. The web UI's packages are all dev dependencies: they're only needed to build `web/dist`.
 
 ## The database route
 
@@ -44,9 +55,11 @@ The agent can only reach the database through tools you wrote, and the model pro
 | Step | API | What the model sees | What it decides |
 |---|---|---|---|
 | `select_tools` | **Decisions**, one predicate per tool | Question, today, each tool's name and description | Which tools are likely relevant (probabilities) |
-| `plan_tool_calls` | **Responses, function calling** (`tool_choice: required`) | Question, today, the shortlisted tools as functions (description + parameter schema) | Which tools to call and with what arguments |
+| `plan_tool_calls` | **Responses, function calling** (`tool_choice: required`), or **Claude tool use** | Question, today, the shortlisted tools as functions (description + parameter schema) | Which tools to call and with what arguments |
 | `run_tool` | none | nothing | — (your SQL runs with the validated arguments) |
-| `write_answer` | **Responses, streamed** | Question, call ids, arguments, field names/formats/descriptions, `resultDescription`, document passages | The wording, with merge fields where values go |
+| `write_answer` | **Responses, streamed**, or **Claude, streamed** | Question, call ids, arguments, field names/formats/descriptions, `resultDescription`, document passages | The wording, with merge fields where values go |
+
+Routing and tool selection always use the Decisions API. Planning and answer writing each run on OpenAI or Claude (`PLANNER_PROVIDER`, `ANSWER_PROVIDER`). Claude gets the same inputs as OpenAI, so the privacy rule holds on either provider. Current Claude models reject forced tool use, so the Claude planner uses `tool_choice: auto` and asks once more if no tool was called.
 
 ### Why two model calls to pick tools
 
@@ -99,6 +112,30 @@ Unchanged: AI Search's retrieval-only `/search` endpoint returns chunks (text, s
 - `POST /ask` collects the events and returns them with the result (without `answer.delta`).
 - `POST /ask/stream` writes each event as SSE, with a keep-alive comment every 15 s and `X-Accel-Buffering: no`.
 - `/ws` sends each as JSON tagged with the client's `requestId`; `cancel` aborts through an `AbortSignal` that reaches every outbound request.
+- `GET /tools` (token required) returns the tool catalog: descriptions, parameters, output columns, sample `questions`, the format settings, and SQL only when `SHOW_SQL` is on. It never includes connection strings or the names of their environment variables.
+
+## Web UI
+
+`web/` is a single-page app built by Vite into `web/dist`, and the agent serves it itself:
+
+- **Serving.**
+  - Requests that aren't API paths are served from `web/dist`.
+  - Hashed `/assets/*` files are cached as immutable.
+  - `index.html` is sent with `no-cache` and a strict Content-Security-Policy: own scripts, styles and connections only, and `frame-ancestors 'none'`.
+  - Extensionless paths fall back to `index.html` so client routes load directly.
+  - A missing file is a 404.
+  - Paths are decoded and resolved inside the build folder (`resolveInside`); anything that would leave it is refused.
+  - Without a build, `/` serves `public/index.html`.
+- **Data flow.** The UI calls the same API as any client:
+  - `POST /ask/stream` is read with `fetch` and a small SSE parser, because `EventSource` can't POST or send a bearer token.
+  - Each event goes through a reducer (`web/src/lib/run.ts`) that builds the step timeline, the streamed answer and the final result.
+  - `GET /tools` feeds the catalog page and the suggested questions.
+  - `GET /health` feeds the status badges.
+- **Same formatting as the answer.** The UI imports `formatValue` from `src/merge/merge.ts` and the event types from `src/events.ts`, so the data tables show values exactly as merge fields do, and a change to the events breaks the UI's type check instead of the page.
+- **State.**
+  - The token is kept in sessionStorage, or localStorage if "remember" is ticked.
+  - The last 30 runs, rows included, are kept in localStorage.
+  - On a storage quota error the oldest runs' rows are dropped first, then the oldest runs.
 
 ## Failure handling
 

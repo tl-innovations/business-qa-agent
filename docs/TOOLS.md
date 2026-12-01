@@ -14,6 +14,8 @@ Research notes from 2026-10-24 on which tools a business question-answering agen
 | Clarifying question | `write_answer` (clarify mode) | Asks one follow-up instead of guessing when the question is too vague |
 | Templated answer + merge | `write_answer` | Model writes merge fields; the service fills values, so rows never reach the model |
 | Tool checking | `npm run tools:check` | Validates tools.json; `--run` executes each example and compares returned columns to declared outputs |
+| Golden-question eval | `npm run eval` | Asks a running agent each question in `evals/golden.json` and checks the route, the tools called and key arguments. The run log keeps templates and timings, never rows |
+| Sample questions | `questions` on a tool | Up to 10 per tool. The web UI shows them as suggestions and in the tool catalog; they never go to the model |
 
 ## What to add next, in priority order
 
@@ -26,6 +28,7 @@ Research notes from 2026-10-24 on which tools a business question-answering agen
 ### 2. Golden questions and few-shot examples
 
 **Problem:** the model picks tools and arguments from descriptions alone.
+**Built so far (2026-11-30):** the evaluation half. `evals/golden.json` holds checked questions with their expected route, tools and arguments, and `npm run eval` scores a running agent against them. Few-shot selection isn't built yet.
 **Tool:** an `examples.json` of question → tool calls (and a good answer template) you've checked. Pick 2–4 by similarity to the incoming question (one per query shape) and include them in the planning prompt. The same file doubles as an **evaluation set**: run it on every change and track table-selection recall (aim for 95%+) separately from end-to-end accuracy.
 **Evidence:** few-shot selection of this kind reached 86.6% execution accuracy on the Spider benchmark (DAIL-SQL); keep evaluation questions out of the example pool.
 
@@ -37,7 +40,7 @@ Research notes from 2026-10-24 on which tools a business question-answering agen
 ### 4. Charts
 
 **Problem:** time series and rankings read better as charts.
-**Tool:** a `{{chart call}}` merge field, or a `chart` hint on the tool (x field, y field, type), so the service returns a chart spec (for example Vega-Lite) built from the rows. The client draws it; the model never sees the values.
+**Tool:** a `{{chart call}}` merge field, or a `chart` hint on the tool (x field, y field, type), so the service returns a chart spec (for example Vega-Lite) built from the rows. The client draws it; the model never sees the values. The web UI already shows each call's rows in a table on the Data tab, so a chart would go next to that table.
 
 ### 5. Questions that span tools
 

@@ -62,6 +62,8 @@ Then run `docker run` again. If you changed the scripts, run `docker build` firs
 
 ## Tools
 
+Each tool also lists two sample questions (`questions` in `tools.json`). The web UI shows them as suggestions and in its tool catalog.
+
 | Tool | Example question |
 |---|---|
 | `open_pipeline_by_rep` | How much open pipeline does each sales rep have? |

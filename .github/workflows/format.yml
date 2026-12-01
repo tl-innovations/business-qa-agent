@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   format:
-    runs-on: ubuntu-latest
+    # Set the CI_RUNNER repository or organization variable to use another runner (for example a self-hosted one).
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
